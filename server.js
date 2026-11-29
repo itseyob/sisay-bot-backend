@@ -536,7 +536,11 @@ const ROLE_DEFAULT_PERMISSIONS = {
 };
 function normalizePermissions(role, permissions) {
   const source = Array.isArray(permissions) ? permissions : (ROLE_DEFAULT_PERMISSIONS[role] || []);
-  return [...new Set(source.filter(permission => STAFF_PERMISSION_KEYS.includes(permission)))];
+  const normalized = [...new Set(source.filter(permission => STAFF_PERMISSION_KEYS.includes(permission)))];
+  if (normalized.includes('manage_tables') && !normalized.includes('view_tables')) normalized.push('view_tables');
+  if (normalized.includes('toggle_menu_availability') && !normalized.includes('view_menu')) normalized.push('view_menu');
+  if (normalized.includes('update_orders') && !normalized.includes('view_orders')) normalized.push('view_orders');
+  return normalized;
 }
 async function recordActivity({ staffUser = null, actorName, actorRole, action, details = {} }) {
   try {
