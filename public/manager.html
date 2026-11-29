@@ -25,18 +25,63 @@
 </div><div id="staffMessage" class="message"></div>
 </div>
 <div class="table-wrap"><table class="menu-table" style="min-width:650px"><thead><tr><th>Name / username</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead><tbody id="staffRows"></tbody></table><div id="staffEmpty" class="empty hidden">No staff accounts created yet.</div></div>
+</section>
+<section class="content" style="margin-top:22px">
+<div class="content-head"><h2>Sales & operations report</h2><button class="save" id="refreshReports">Refresh report</button></div>
+<div class="stats" style="padding:18px 22px;margin:0"><div class="stat"><span>Orders today</span><strong id="reportOrders">—</strong></div><div class="stat"><span>Sales today (ETB)</span><strong id="reportRevenue">—</strong></div><div class="stat"><span>Cancelled today</span><strong id="reportCancelled">—</strong></div><div class="stat"><span>Served orders</span><strong id="reportServed">—</strong></div></div>
+<div style="padding:20px 24px"><div class="item-name">Top-selling items</div><div id="reportTop" class="sub" style="margin:8px 0 18px">—</div><div class="item-name">Peak order hours</div><div id="reportPeak" class="sub" style="margin-top:8px">—</div><div class="item-name" style="margin-top:18px">Average fulfillment time</div><div id="reportFulfillment" class="sub" style="margin-top:8px">—</div></div>
+</section>
+<section class="content" style="margin-top:22px">
+<div class="content-head"><h2>Cash refund records</h2><button class="save" id="refreshRefunds">Refresh records</button></div>
+<div style="padding:22px 24px;border-bottom:1px solid var(--line)">
+<p class="sub">Record cash refunds that have already been paid back to a customer. This form only records the refund, it does not transfer money. Use the order ID shown below.</p>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:16px">
+<input class="edit-input" id="refundOrderId" type="number" min="1" placeholder="Order ID">
+<input class="edit-input" id="refundAmount" type="number" min="0.01" step="0.01" placeholder="Refund amount (ETB)">
+<input class="edit-input" id="refundReason" placeholder="Reason for refund">
+<input class="edit-input" id="refundRecordedBy" placeholder="Recorded by">
+<button class="save" id="recordRefund">Record cash refund</button>
+</div><div id="refundMessage" class="message"></div>
+</div>
+<div class="table-wrap"><table class="menu-table" style="min-width:650px"><thead><tr><th>Order ID</th><th>Order</th><th>Table</th><th>Total</th><th>Status</th></tr></thead><tbody id="recentOrderRows"></tbody></table></div>
+<div class="table-wrap"><table class="menu-table" style="min-width:650px"><thead><tr><th>Order</th><th>Table</th><th>Refund (ETB)</th><th>Reason</th><th>Recorded by</th><th>Date</th></tr></thead><tbody id="refundRows"></tbody></table></div>
 </section></main><div id="toast" class="toast hidden" role="status"></div>
 <script>
 let managerPassword='',menuItems=[],activeCategory='all',toastTimer;const $=id=>document.getElementById(id);
 function notify(message,bad=false){const t=$('toast');t.textContent=message;t.classList.toggle('bad',bad);t.classList.remove('hidden');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.add('hidden'),3200)}
 async function api(url,options={}){const response=await fetch(url,{...options,headers:{'Content-Type':'application/json','x-manager-password':managerPassword,...(options.headers||{})}});let data={};try{data=await response.json()}catch{}if(!response.ok)throw new Error(data.error||'Something went wrong.');return data}
-$('loginForm').addEventListener('submit',async e=>{e.preventDefault();const password=$('password').value;$('loginButton').disabled=true;$('loginButton').textContent='Signing in...';$('loginError').textContent='';try{const r=await fetch('/api/manager/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password})});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'Login failed');managerPassword=password;$('loginView').classList.add('hidden');$('dashboard').classList.remove('hidden');await loadMenu();await loadStaff()}catch(err){$('loginError').textContent=err.message;$('password').select()}finally{$('loginButton').disabled=false;$('loginButton').textContent='Sign in to dashboard'}});
+$('loginForm').addEventListener('submit',async e=>{e.preventDefault();const password=$('password').value;$('loginButton').disabled=true;$('loginButton').textContent='Signing in...';$('loginError').textContent='';try{const r=await fetch('/api/manager/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password})});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'Login failed');managerPassword=password;$('loginView').classList.add('hidden');$('dashboard').classList.remove('hidden');await loadMenu();await loadStaff();await loadReports();await loadRefunds()}catch(err){$('loginError').textContent=err.message;$('password').select()}finally{$('loginButton').disabled=false;$('loginButton').textContent='Sign in to dashboard'}});
 $('logoutButton').addEventListener('click',()=>{managerPassword='';menuItems=[];$('password').value='';$('dashboard').classList.add('hidden');$('loginView').classList.remove('hidden');$('loginError').textContent=''});
 async function loadMenu(){try{const data=await api('/api/manager/menu');menuItems=data.items||[];render()}catch(err){notify(err.message,true)}}
 function render(){const available=menuItems.filter(x=>x.available).length;$('totalCount').textContent=menuItems.length;$('availableCount').textContent=available;$('unavailableCount').textContent=menuItems.length-available;const q=$('search').value.trim().toLowerCase();const rows=menuItems.filter(x=>(activeCategory==='all'||x.category===activeCategory)&&x.name.toLowerCase().includes(q));$('emptyState').classList.toggle('hidden',rows.length>0);$('menuRows').innerHTML=rows.map(item=>'<tr><td><div class="item-name">'+esc(item.name)+'</div><div class="item-meta">'+esc(categoryName(item.category))+' · '+(item.byWeight?'Priced by kg':'Per item')+'</div></td><td><span class="pill '+(item.available?'available':'unavailable')+'">'+(item.available?'Available':'Unavailable')+'</span></td><td><input class="edit-input name-input" aria-label="New name" maxlength="100" value="'+esc(item.name)+'"></td><td><input class="edit-input price-input" aria-label="New price" type="number" min="0.01" step="0.01" value="'+Number(item.price).toFixed(2)+'"></td><td><button class="save" data-save="'+esc(item.id)+'">Save</button></td></tr>').join('')}
 function categoryName(c){return({specials:'Specials',mains:'Main dishes',veg:'Vegetarian',bev:'Drinks'})[c]||c}
 function esc(v){return String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 $('search').addEventListener('input',render);$('filters').addEventListener('click',e=>{const b=e.target.closest('[data-category]');if(!b)return;activeCategory=b.dataset.category;document.querySelectorAll('.filter').forEach(x=>x.classList.toggle('active',x===b));render()});
+async function loadReports(){
+ try{
+  const d=await api('/api/manager/analytics');
+  $('reportOrders').textContent=d.todayOrders;$('reportRevenue').textContent=Number(d.revenue).toLocaleString();$('reportCancelled').textContent=d.cancellations;$('reportServed').textContent=d.fulfilled;
+  $('reportTop').textContent=(d.topItems||[]).map(x=>x.name+' ('+x.quantity+')').join(' · ')||'No sales yet';
+  $('reportPeak').textContent=(d.peakHours||[]).map(x=>String(x.hour).padStart(2,'0')+':00 ('+x.orders+' orders)').join(' · ')||'No peak hours yet';
+  const seconds=Number(d.avgFulfillmentSeconds)||0;$('reportFulfillment').textContent=seconds?Math.floor(seconds/60)+' min '+(seconds%60)+' sec':'Not enough served orders yet';
+ }catch(e){notify(e.message,true)}
+}
+async function loadRefunds(){
+ try{
+  const [r,o]=await Promise.all([api('/api/manager/refunds'),api('/api/manager/orders')]);
+  $('refundRows').innerHTML=(r.refunds||[]).map(x=>'<tr><td>'+esc(x.orderNumber)+'</td><td>'+x.table+'</td><td>'+Number(x.amount).toLocaleString()+'</td><td>'+esc(x.reason)+'</td><td>'+esc(x.recordedBy)+'</td><td>'+new Date(x.createdAt).toLocaleString()+'</td></tr>').join('');
+  $('recentOrderRows').innerHTML=(o.orders||[]).map(x=>'<tr><td>'+x.id+'</td><td>'+esc(x.orderNumber)+'</td><td>'+x.table+'</td><td>'+Number(x.total).toLocaleString()+'</td><td>'+esc(x.status)+'</td></tr>').join('');
+ }catch(e){$('refundMessage').textContent=e.message}
+}
+$('refreshReports').addEventListener('click',loadReports);$('refreshRefunds').addEventListener('click',loadRefunds);
+$('recordRefund').addEventListener('click',async()=>{
+ const orderId=Number($('refundOrderId').value),amount=Number($('refundAmount').value),reason=$('refundReason').value.trim(),recordedBy=$('refundRecordedBy').value.trim()||'Manager';
+ try{
+  await api('/api/manager/refunds',{method:'POST',body:JSON.stringify({orderId,amount,reason,recordedBy})});
+  $('refundMessage').textContent='Cash refund record saved. Remember, the cash must already have been returned.';
+  $('refundAmount').value='';$('refundReason').value='';await loadRefunds();await loadReports();
+ }catch(e){$('refundMessage').textContent=e.message}
+});
 async function loadStaff(){
  try{
   const data=await api('/api/manager/staff');
