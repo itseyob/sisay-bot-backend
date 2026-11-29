@@ -11,17 +11,56 @@
 <main id="dashboard" class="app hidden"><header class="topbar"><div class="brand"><div class="brand-mark">S</div><div><div class="brand-name">Sisay Restaurant</div><div class="eyebrow">Manager workspace</div></div></div><div class="top-actions"><span class="env">TEST ENVIRONMENT</span><button class="logout" id="logoutButton">Log out ↗</button></div></header>
 <section class="welcome"><div><div class="eyebrow">Menu control center</div><h1>Good day, Manager.</h1><p>Keep your menu accurate, clear, and up to date.</p></div></section>
 <section class="stats"><div class="stat"><span>Total menu items</span><strong id="totalCount">—</strong></div><div class="stat"><span>Available today</span><strong id="availableCount">—</strong></div><div class="stat"><span>Unavailable</span><strong id="unavailableCount">—</strong></div></section>
-<section class="content"><div class="content-head"><h2>Menu items</h2><div class="tools"><input id="search" class="search" type="search" placeholder="Search menu..."></div></div><div class="filters" id="filters"><button class="filter active" data-category="all">All items</button><button class="filter" data-category="specials">Specials</button><button class="filter" data-category="mains">Main dishes</button><button class="filter" data-category="veg">Vegetarian</button><button class="filter" data-category="bev">Drinks</button></div><div class="table-wrap"><table class="menu-table"><thead><tr><th>Menu item</th><th>Availability</th><th>New name</th><th>New price (ETB)</th><th>Action</th></tr></thead><tbody id="menuRows"></tbody></table><div id="emptyState" class="empty hidden">No menu items match your search.</div></div><div class="message">Edit a name or price, then select Save. Only changed values will be submitted.</div></section></main><div id="toast" class="toast hidden" role="status"></div>
+<section class="content"><div class="content-head"><h2>Menu items</h2><div class="tools"><input id="search" class="search" type="search" placeholder="Search menu..."></div></div><div class="filters" id="filters"><button class="filter active" data-category="all">All items</button><button class="filter" data-category="specials">Specials</button><button class="filter" data-category="mains">Main dishes</button><button class="filter" data-category="veg">Vegetarian</button><button class="filter" data-category="bev">Drinks</button></div><div class="table-wrap"><table class="menu-table"><thead><tr><th>Menu item</th><th>Availability</th><th>New name</th><th>New price (ETB)</th><th>Action</th></tr></thead><tbody id="menuRows"></tbody></table><div id="emptyState" class="empty hidden">No menu items match your search.</div></div><div class="message">Edit a name or price, then select Save. Only changed values will be submitted.</div></section>
+<section class="content" style="margin-top:22px">
+<div class="content-head"><h2>Staff & access management</h2><button class="save" id="refreshStaff">Refresh staff</button></div>
+<div style="padding:22px 24px;border-bottom:1px solid var(--line)">
+<p class="sub">Create individual accounts for your team. Temporary passwords are shown once and staff must change them at first login.</p>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-top:16px">
+<input class="edit-input" id="staffDisplayName" placeholder="Staff full name">
+<input class="edit-input" id="staffUsername" placeholder="Unique username">
+<input class="edit-input" id="staffTempPassword" type="password" autocomplete="new-password" placeholder="Temporary password (10+ chars)">
+<select class="edit-input" id="staffRole"><option value="waiter">Waiter</option><option value="staff">Staff</option><option value="supervisor">Supervisor</option></select>
+<button class="save" id="createStaff">Create account</button>
+</div><div id="staffMessage" class="message"></div>
+</div>
+<div class="table-wrap"><table class="menu-table" style="min-width:650px"><thead><tr><th>Name / username</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead><tbody id="staffRows"></tbody></table><div id="staffEmpty" class="empty hidden">No staff accounts created yet.</div></div>
+</section></main><div id="toast" class="toast hidden" role="status"></div>
 <script>
 let managerPassword='',menuItems=[],activeCategory='all',toastTimer;const $=id=>document.getElementById(id);
 function notify(message,bad=false){const t=$('toast');t.textContent=message;t.classList.toggle('bad',bad);t.classList.remove('hidden');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.add('hidden'),3200)}
 async function api(url,options={}){const response=await fetch(url,{...options,headers:{'Content-Type':'application/json','x-manager-password':managerPassword,...(options.headers||{})}});let data={};try{data=await response.json()}catch{}if(!response.ok)throw new Error(data.error||'Something went wrong.');return data}
-$('loginForm').addEventListener('submit',async e=>{e.preventDefault();const password=$('password').value;$('loginButton').disabled=true;$('loginButton').textContent='Signing in...';$('loginError').textContent='';try{const r=await fetch('/api/manager/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password})});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'Login failed');managerPassword=password;$('loginView').classList.add('hidden');$('dashboard').classList.remove('hidden');await loadMenu()}catch(err){$('loginError').textContent=err.message;$('password').select()}finally{$('loginButton').disabled=false;$('loginButton').textContent='Sign in to dashboard'}});
+$('loginForm').addEventListener('submit',async e=>{e.preventDefault();const password=$('password').value;$('loginButton').disabled=true;$('loginButton').textContent='Signing in...';$('loginError').textContent='';try{const r=await fetch('/api/manager/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password})});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'Login failed');managerPassword=password;$('loginView').classList.add('hidden');$('dashboard').classList.remove('hidden');await loadMenu();await loadStaff()}catch(err){$('loginError').textContent=err.message;$('password').select()}finally{$('loginButton').disabled=false;$('loginButton').textContent='Sign in to dashboard'}});
 $('logoutButton').addEventListener('click',()=>{managerPassword='';menuItems=[];$('password').value='';$('dashboard').classList.add('hidden');$('loginView').classList.remove('hidden');$('loginError').textContent=''});
 async function loadMenu(){try{const data=await api('/api/manager/menu');menuItems=data.items||[];render()}catch(err){notify(err.message,true)}}
 function render(){const available=menuItems.filter(x=>x.available).length;$('totalCount').textContent=menuItems.length;$('availableCount').textContent=available;$('unavailableCount').textContent=menuItems.length-available;const q=$('search').value.trim().toLowerCase();const rows=menuItems.filter(x=>(activeCategory==='all'||x.category===activeCategory)&&x.name.toLowerCase().includes(q));$('emptyState').classList.toggle('hidden',rows.length>0);$('menuRows').innerHTML=rows.map(item=>'<tr><td><div class="item-name">'+esc(item.name)+'</div><div class="item-meta">'+esc(categoryName(item.category))+' · '+(item.byWeight?'Priced by kg':'Per item')+'</div></td><td><span class="pill '+(item.available?'available':'unavailable')+'">'+(item.available?'Available':'Unavailable')+'</span></td><td><input class="edit-input name-input" aria-label="New name" maxlength="100" value="'+esc(item.name)+'"></td><td><input class="edit-input price-input" aria-label="New price" type="number" min="0.01" step="0.01" value="'+Number(item.price).toFixed(2)+'"></td><td><button class="save" data-save="'+esc(item.id)+'">Save</button></td></tr>').join('')}
 function categoryName(c){return({specials:'Specials',mains:'Main dishes',veg:'Vegetarian',bev:'Drinks'})[c]||c}
 function esc(v){return String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 $('search').addEventListener('input',render);$('filters').addEventListener('click',e=>{const b=e.target.closest('[data-category]');if(!b)return;activeCategory=b.dataset.category;document.querySelectorAll('.filter').forEach(x=>x.classList.toggle('active',x===b));render()});
+async function loadStaff(){
+ try{
+  const data=await api('/api/manager/staff');
+  const rows=data.staff||[];
+  $('staffEmpty').classList.toggle('hidden',rows.length>0);
+  $('staffRows').innerHTML=rows.map(u=>'<tr><td><div class="item-name">'+esc(u.displayName)+'</div><div class="item-meta">@'+esc(u.username)+'</div></td><td>'+esc(u.role)+'</td><td><span class="pill '+(u.active?'available':'unavailable')+'">'+(u.active?'Active':'Deactivated')+'</span></td><td><div class="row-actions"><button class="save" data-toggle-staff="'+u.id+'" data-active="'+u.active+'">'+(u.active?'Deactivate':'Activate')+'</button><button class="save" data-reset-staff="'+u.id+'">Reset password</button></div></td></tr>').join('');
+ }catch(e){$('staffMessage').textContent=e.message}
+}
+$('refreshStaff').addEventListener('click',loadStaff);
+$('createStaff').addEventListener('click',async()=>{
+ const displayName=$('staffDisplayName').value.trim(),username=$('staffUsername').value.trim(),password=$('staffTempPassword').value,role=$('staffRole').value;
+ try{
+  const data=await api('/api/manager/staff',{method:'POST',body:JSON.stringify({displayName,username,password,role})});
+  $('staffMessage').textContent='Account created for '+data.staff.displayName+'. Give them the temporary password you entered. They must change it after signing in.';
+  $('staffDisplayName').value='';$('staffUsername').value='';$('staffTempPassword').value='';
+  await loadStaff();
+ }catch(e){$('staffMessage').textContent=e.message}
+});
+$('staffRows').addEventListener('click',async e=>{
+ const toggle=e.target.closest('[data-toggle-staff]'),reset=e.target.closest('[data-reset-staff]');
+ try{
+  if(toggle){const active=toggle.dataset.active!=='true';await api('/api/manager/staff/'+toggle.dataset.toggleStaff,{method:'PATCH',body:JSON.stringify({active})});notify(active?'Staff account activated.':'Staff account deactivated.');await loadStaff()}
+  if(reset){const data=await api('/api/manager/staff/'+reset.dataset.resetStaff+'/reset-password',{method:'POST',body:JSON.stringify({})});window.prompt('Copy this temporary password and give it to the staff member. It will not be shown again:',data.temporaryPassword);await loadStaff()}
+ }catch(err){notify(err.message,true)}
+});
 $('menuRows').addEventListener('click',async e=>{const button=e.target.closest('[data-save]');if(!button)return;const row=button.closest('tr'),id=button.dataset.save,name=row.querySelector('.name-input').value.trim(),price=Number(row.querySelector('.price-input').value);if(!name||name.length>100||!Number.isFinite(price)||price<=0){notify('Enter a valid name and price greater than zero.',true);return}button.disabled=true;button.textContent='Saving...';try{await api('/api/manager/menu/'+encodeURIComponent(id),{method:'PATCH',body:JSON.stringify({name,price})});notify('Menu item updated successfully.');await loadMenu()}catch(err){notify(err.message,true);button.disabled=false;button.textContent='Save'}});
 </script></body></html>
