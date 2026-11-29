@@ -90,6 +90,24 @@ async function initializeDatabase() {
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
 
+      ALTER TABLE staff_users ADD COLUMN IF NOT EXISTS permissions JSONB NOT NULL DEFAULT '[]'::jsonb;
+      ALTER TABLE staff_users DROP CONSTRAINT IF EXISTS staff_users_role_check;
+      ALTER TABLE staff_users ADD CONSTRAINT staff_users_role_check CHECK (role IN ('waiter', 'kitchen_staff', 'supervisor', 'staff'));
+
+      ALTER TABLE orders ADD COLUMN IF NOT EXISTS handled_by_staff_id BIGINT REFERENCES staff_users(id) ON DELETE SET NULL;
+      ALTER TABLE orders ADD COLUMN IF NOT EXISTS handled_by_staff_name TEXT;
+
+      CREATE TABLE IF NOT EXISTS activity_logs (
+        id BIGSERIAL PRIMARY KEY,
+        actor_staff_id BIGINT REFERENCES staff_users(id) ON DELETE SET NULL,
+        actor_name TEXT NOT NULL,
+        actor_role TEXT NOT NULL,
+        action TEXT NOT NULL,
+        details JSONB NOT NULL DEFAULT '{}'::jsonb,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_activity_logs_created ON activity_logs(created_at DESC);
+
       CREATE TABLE IF NOT EXISTS cash_refunds (
         id BIGSERIAL PRIMARY KEY,
         order_id BIGINT NOT NULL REFERENCES orders(id),
@@ -488,7 +506,32 @@ app.post('/api/cancel-order/:orderId', async (req, res) => {
 
 // ========== INDIVIDUAL STAFF AUTHENTICATION ==========
 const STAFF_SESSION_SECRET = process.env.STAFF_SESSION_SECRET;
-const STAFF_ROLES = ['waiter', 'staff', 'supervisor'];
+const STAFF_ROLES = ['waiter', 'kitchen_staff', 'supervisor', 'staff'];
+const STAFF_PERMISSION_KEYS = [
+  'view_tables', 'manage_tables', 'view_orders', 'update_orders',
+  'view_menu', 'toggle_menu_availability', 'view_basic_analytics'
+];
+const ROLE_DEFAULT_PERMISSIONS = {
+  waiter: ['view_tables', 'view_orders', 'update_orders', 'view_menu'],
+  kitchen_staff: ['view_orders', 'update_orders'],
+  supervisor: [...STAFF_PERMISSION_KEYS],
+  staff: ['view_orders', 'update_orders']
+};
+function normalizePermissions(role, permissions) {
+  const source = Array.isArray(permissions) ? permissions : (ROLE_DEFAULT_PERMISSIONS[role] || []);
+  return [...new Set(source.filter(permission => STAFF_PERMISSION_KEYS.includes(permission)))];
+}
+async function recordActivity({ staffUser = null, actorName, actorRole, action, details = {} }) {
+  try {
+    await pool.query(
+      'INSERT INTO activity_logs (actor_staff_id, actor_name, actor_role, action, details) VALUES ($1, $2, $3, $4, $5::jsonb)',
+      [staffUser ? staffUser.id : null, actorName || (staffUser && staffUser.display_name) || 'Manager',
+       actorRole || (staffUser && staffUser.role) || 'manager', action, JSON.stringify(details)]
+    );
+  } catch (error) {
+    console.error('Activity log write failed:', error.message);
+  }
+}
 
 async function hashStaffPassword(password) {
   const salt = crypto.randomBytes(16).toString('hex');
@@ -530,16 +573,17 @@ app.post('/api/staff/login', async (req, res) => {
     const password = typeof req.body.password === 'string' ? req.body.password : '';
     if (!username || !password || username.length > 50) return res.status(400).json({ error: 'Enter your username and password.' });
     const result = await pool.query(
-      'SELECT id, username, display_name, password_hash, role, active, must_change_password FROM staff_users WHERE username = $1',
+      'SELECT id, username, display_name, password_hash, role, permissions, active, must_change_password FROM staff_users WHERE username = $1',
       [username]
     );
     const user = result.rows[0];
     if (!user || !user.active || !(await verifyStaffPassword(password, user.password_hash))) {
       return res.status(401).json({ error: 'Incorrect username or password.' });
     }
+    await recordActivity({ staffUser: user, action: 'staff_login' });
     res.json({
       ok: true, token: createStaffToken(user),
-      user: { id: user.id, username: user.username, displayName: user.display_name, role: user.role, mustChangePassword: user.must_change_password }
+      user: { id: user.id, username: user.username, displayName: user.display_name, role: user.role, permissions: normalizePermissions(user.role, user.permissions), mustChangePassword: user.must_change_password }
     });
   } catch (error) {
     console.error('Staff login error:', error);
@@ -564,8 +608,8 @@ app.post('/api/staff/change-password', async (req, res) => {
     res.status(500).json({ error: 'Could not change password.' });
   }
 });
-const requireStaffRoles = (...roles) => (req, res, next) => {
-  if (!req.staffUser || !roles.includes(req.staffUser.role)) return res.status(403).json({ error: 'Your staff role does not have permission for this action.' });
+const requireStaffPermission = permission => (req, res, next) => {
+  if (!req.staffUser || !req.staffUser.permissions.includes(permission)) return res.status(403).json({ error: 'Your account does not have permission for this action. Ask the manager if you need access.' });
   next();
 };
 const adminAuth = async (req, res, next) => {
@@ -573,13 +617,14 @@ const adminAuth = async (req, res, next) => {
     const token = verifyStaffToken((req.headers.authorization || '').replace(/^Bearer\s+/i, ''));
     if (!token) return res.status(401).json({ error: 'Please sign in again.' });
     const result = await pool.query(
-      'SELECT id, username, display_name, role, active, must_change_password FROM staff_users WHERE id = $1',
+      'SELECT id, username, display_name, role, permissions, active, must_change_password FROM staff_users WHERE id = $1',
       [token.id]
     );
     const user = result.rows[0];
     if (!user || !user.active) return res.status(401).json({ error: 'This staff account is inactive.' });
     if (user.must_change_password) return res.status(403).json({ error: 'Change your temporary password before continuing.', mustChangePassword: true });
     if (!STAFF_ROLES.includes(user.role)) return res.status(403).json({ error: 'This account does not have staff access.' });
+    user.permissions = normalizePermissions(user.role, user.permissions);
     req.staffUser = user;
     next();
   } catch (error) {
@@ -588,9 +633,8 @@ const adminAuth = async (req, res, next) => {
   }
 };
 
-// Staff menu permissions: add items and change availability only.
-// Editing existing names and prices is reserved for future manager tools.
-app.get('/api/admin/menu', adminAuth, requireStaffRoles('staff', 'supervisor'), async (req, res) => {
+// Staff can never add dishes or edit existing names/prices. Menu availability is permission-controlled.
+app.get('/api/admin/menu', adminAuth, requireStaffPermission('view_menu'), async (req, res) => {
   try {
     const result = await pool.query(
       'SELECT id, name, category, price, by_weight, available FROM menu_items ORDER BY category, id'
@@ -610,7 +654,7 @@ app.get('/api/admin/menu', adminAuth, requireStaffRoles('staff', 'supervisor'), 
 });
 
 // Staff accounts cannot create or edit menu items.
-app.patch('/api/admin/menu/:id/availability', adminAuth, requireStaffRoles('staff', 'supervisor'), async (req, res) => {
+app.patch('/api/admin/menu/:id/availability', adminAuth, requireStaffPermission('toggle_menu_availability'), async (req, res) => {
   try {
     const { available } = req.body;
     if (typeof available !== 'boolean') {
@@ -621,6 +665,7 @@ app.patch('/api/admin/menu/:id/availability', adminAuth, requireStaffRoles('staf
       [available, req.params.id]
     );
     if (!result.rowCount) return res.status(404).json({ error: 'Menu item not found' });
+    await recordActivity({ staffUser: req.staffUser, action: 'menu_availability_changed', details: { menuItemId: req.params.id, available } });
     res.json({ ok: true });
   } catch (error) {
     console.error('Change menu availability error:', error);
@@ -630,7 +675,7 @@ app.patch('/api/admin/menu/:id/availability', adminAuth, requireStaffRoles('staf
 
 
 
-app.post('/api/admin/activate-table', adminAuth, async (req, res) => {
+app.post('/api/admin/activate-table', adminAuth, requireStaffPermission('manage_tables'), async (req, res) => {
   try {
     const table = Number(req.body.table);
 
@@ -654,6 +699,7 @@ app.post('/api/admin/activate-table', adminAuth, async (req, res) => {
       [table, sessionToken]
     );
 
+    await recordActivity({ staffUser: req.staffUser, action: 'table_activated', details: { table } });
     res.json({
       ok: true,
       session: sessionToken,
@@ -665,7 +711,7 @@ app.post('/api/admin/activate-table', adminAuth, async (req, res) => {
   }
 });
 
-app.post('/api/admin/deactivate-table', adminAuth, async (req, res) => {
+app.post('/api/admin/deactivate-table', adminAuth, requireStaffPermission('manage_tables'), async (req, res) => {
   try {
     const table = Number(req.body.table);
 
@@ -680,6 +726,7 @@ app.post('/api/admin/deactivate-table', adminAuth, async (req, res) => {
       [table]
     );
 
+    await recordActivity({ staffUser: req.staffUser, action: 'table_deactivated', details: { table } });
     res.json({ ok: true });
   } catch (error) {
     console.error('Deactivate table error:', error);
@@ -687,7 +734,7 @@ app.post('/api/admin/deactivate-table', adminAuth, async (req, res) => {
   }
 });
 
-app.get('/api/admin/tables', adminAuth, async (req, res) => {
+app.get('/api/admin/tables', adminAuth, requireStaffPermission('view_tables'), async (req, res) => {
   try {
     const result = await pool.query(
       'SELECT table_number, session_token, active FROM table_sessions'
@@ -712,7 +759,7 @@ app.get('/api/admin/tables', adminAuth, async (req, res) => {
   }
 });
 
-app.get('/api/admin/orders', adminAuth, async (req, res) => {
+app.get('/api/admin/orders', adminAuth, requireStaffPermission('view_orders'), async (req, res) => {
   try {
     const result = await pool.query(
       `SELECT o.id, o.order_number AS "orderNumber", o.table_number AS "table",
@@ -741,7 +788,7 @@ app.get('/api/admin/orders', adminAuth, async (req, res) => {
   }
 });
 
-app.post('/api/admin/update-status', adminAuth, async (req, res) => {
+app.post('/api/admin/update-status', adminAuth, requireStaffPermission('update_orders'), async (req, res) => {
   try {
     const { orderId, status } = req.body;
     const allowedStatuses = ['approved', 'preparing', 'ready', 'served', 'rejected'];
@@ -750,10 +797,11 @@ app.post('/api/admin/update-status', adminAuth, async (req, res) => {
     }
 
     const result = await pool.query(
-      'UPDATE orders SET status = $1, updated_at = NOW() WHERE id = $2 RETURNING id',
-      [status, orderId]
+      'UPDATE orders SET status = $1, updated_at = NOW(), handled_by_staff_id = $3, handled_by_staff_name = $4 WHERE id = $2 RETURNING id',
+      [status, orderId, req.staffUser.id, req.staffUser.display_name]
     );
     if (!result.rowCount) return res.status(404).json({ error: 'Order not found' });
+    await recordActivity({ staffUser: req.staffUser, action: 'order_status_changed', details: { orderId: Number(orderId), status } });
     res.json({ ok: true });
   } catch (error) {
     console.error('Update order status error:', error);
@@ -761,7 +809,7 @@ app.post('/api/admin/update-status', adminAuth, async (req, res) => {
   }
 });
 
-app.get('/api/admin/analytics', adminAuth, async (req, res) => {
+app.get('/api/admin/analytics', adminAuth, requireStaffPermission('view_basic_analytics'), async (req, res) => {
   try {
     const summary = await pool.query(
       `SELECT COUNT(*)::int AS "todayOrders",
@@ -1011,7 +1059,7 @@ app.post('/api/manager/refunds', managerAuth, async (req, res) => {
 app.get('/api/manager/staff', managerAuth, async (req, res) => {
   try {
     const result = await pool.query(
-      'SELECT id, username, display_name AS "displayName", role, active, created_at AS "createdAt" FROM staff_users ORDER BY created_at DESC'
+      'SELECT id, username, display_name AS "displayName", role, permissions, active, created_at AS "createdAt" FROM staff_users ORDER BY created_at DESC'
     );
     res.json({ staff: result.rows });
   } catch (error) {
@@ -1025,15 +1073,17 @@ app.post('/api/manager/staff', managerAuth, async (req, res) => {
     const displayName = typeof req.body.displayName === 'string' ? req.body.displayName.trim() : '';
     const password = typeof req.body.password === 'string' ? req.body.password : '';
     const role = req.body.role;
+    const permissions = req.body.permissions === undefined ? ROLE_DEFAULT_PERMISSIONS[role] : normalizePermissions(role, req.body.permissions);
     if (!/^[a-z0-9._-]{3,50}$/.test(username) || !displayName || displayName.length > 100 ||
-        password.length < 10 || password.length > 200 || !STAFF_ROLES.includes(role)) {
+        password.length < 10 || password.length > 200 || !STAFF_ROLES.includes(role) || !Array.isArray(permissions)) {
       return res.status(400).json({ error: 'Enter a valid username, name, role and temporary password of at least 10 characters.' });
     }
     const passwordHash = await hashStaffPassword(password);
     const result = await pool.query(
-      'INSERT INTO staff_users (username, display_name, password_hash, role, must_change_password) VALUES ($1, $2, $3, $4, TRUE) RETURNING id, username, display_name AS "displayName", role, active',
-      [username, displayName, passwordHash, role]
+      'INSERT INTO staff_users (username, display_name, password_hash, role, permissions, must_change_password) VALUES ($1, $2, $3, $4, $5::jsonb, TRUE) RETURNING id, username, display_name AS "displayName", role, permissions, active',
+      [username, displayName, passwordHash, role, JSON.stringify(permissions)]
     );
+    await recordActivity({ action: 'staff_account_created', details: { staffId: result.rows[0].id, username, role, permissions } });
     res.status(201).json({ ok: true, staff: result.rows[0] });
   } catch (error) {
     if (error.code === '23505') return res.status(409).json({ error: 'That username is already in use.' });
@@ -1045,17 +1095,20 @@ app.patch('/api/manager/staff/:id', managerAuth, async (req, res) => {
   try {
     const id = Number(req.params.id);
     const { displayName, role, active } = req.body;
+    const permissions = req.body.permissions === undefined ? undefined : normalizePermissions(role || 'waiter', req.body.permissions);
     if (!Number.isSafeInteger(id) || id < 1 ||
         (displayName !== undefined && (typeof displayName !== 'string' || !displayName.trim() || displayName.trim().length > 100)) ||
         (role !== undefined && !STAFF_ROLES.includes(role)) ||
-        (active !== undefined && typeof active !== 'boolean')) {
+        (active !== undefined && typeof active !== 'boolean') ||
+        (req.body.permissions !== undefined && !Array.isArray(req.body.permissions))) {
       return res.status(400).json({ error: 'Invalid staff account changes.' });
     }
     const result = await pool.query(
-      'UPDATE staff_users SET display_name = COALESCE($1, display_name), role = COALESCE($2, role), active = COALESCE($3, active), updated_at = NOW() WHERE id = $4 RETURNING id',
-      [displayName === undefined ? null : displayName.trim(), role === undefined ? null : role, active === undefined ? null : active, id]
+      'UPDATE staff_users SET display_name = COALESCE($1, display_name), role = COALESCE($2, role), active = COALESCE($3, active), permissions = COALESCE($4::jsonb, permissions), updated_at = NOW() WHERE id = $5 RETURNING id',
+      [displayName === undefined ? null : displayName.trim(), role === undefined ? null : role, active === undefined ? null : active, permissions === undefined ? null : JSON.stringify(permissions), id]
     );
     if (!result.rowCount) return res.status(404).json({ error: 'Staff account not found.' });
+    await recordActivity({ action: 'staff_account_updated', details: { staffId: id, role: role || null, active: active === undefined ? null : active, permissions: permissions === undefined ? null : permissions } });
     res.json({ ok: true });
   } catch (error) {
     console.error('Update staff account error:', error);
@@ -1073,6 +1126,7 @@ app.post('/api/manager/staff/:id/reset-password', managerAuth, async (req, res) 
       [passwordHash, id]
     );
     if (!result.rowCount) return res.status(404).json({ error: 'Staff account not found.' });
+    await recordActivity({ action: 'staff_password_reset', details: { staffId: id } });
     res.json({ ok: true, temporaryPassword });
   } catch (error) {
     console.error('Reset staff password error:', error);
