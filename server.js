@@ -90,6 +90,15 @@ async function initializeDatabase() {
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
 
+      CREATE TABLE IF NOT EXISTS cash_refunds (
+        id BIGSERIAL PRIMARY KEY,
+        order_id BIGINT NOT NULL REFERENCES orders(id),
+        amount NUMERIC(12, 2) NOT NULL CHECK (amount > 0),
+        reason TEXT NOT NULL,
+        recorded_by TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+
       CREATE INDEX IF NOT EXISTS idx_orders_table
       ON orders(table_number);
 
@@ -840,6 +849,47 @@ app.patch('/api/manager/menu/:id', managerAuth, async (req, res) => {
   } catch (error) {
     console.error('Manager menu update error:', error);
     res.status(500).json({ error: 'Could not update menu item.' });
+  }
+});
+
+// Manager records cash refunds only. This system does not process electronic payments.
+app.get('/api/manager/refunds', managerAuth, async (req, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT r.id, o.order_number AS "orderNumber", o.table_number AS "table",
+              r.amount, r.reason, r.recorded_by AS "recordedBy", r.created_at AS "createdAt"
+       FROM cash_refunds r JOIN orders o ON o.id = r.order_id
+       ORDER BY r.created_at DESC LIMIT 100`
+    );
+    res.json({ refunds: result.rows });
+  } catch (error) {
+    console.error('Cash refund list error:', error);
+    res.status(500).json({ error: 'Could not load cash refund records.' });
+  }
+});
+app.post('/api/manager/refunds', managerAuth, async (req, res) => {
+  try {
+    const orderId = Number(req.body.orderId);
+    const amount = Number(req.body.amount);
+    const reason = typeof req.body.reason === 'string' ? req.body.reason.trim() : '';
+    const recordedBy = typeof req.body.recordedBy === 'string' ? req.body.recordedBy.trim() : 'Manager';
+    if (!Number.isSafeInteger(orderId) || orderId < 1 || !Number.isFinite(amount) || amount <= 0 || amount > 100000000 || !reason || reason.length > 300 || !recordedBy || recordedBy.length > 100) {
+      return res.status(400).json({ error: 'Enter a valid order ID, refund amount, reason and staff name.' });
+    }
+    const order = await pool.query('SELECT id, total FROM orders WHERE id = $1', [orderId]);
+    if (!order.rowCount) return res.status(404).json({ error: 'Order not found.' });
+    const already = await pool.query('SELECT COALESCE(SUM(amount), 0)::numeric AS total FROM cash_refunds WHERE order_id = $1', [orderId]);
+    if (Number(already.rows[0].total) + amount > Number(order.rows[0].total)) {
+      return res.status(400).json({ error: 'Total recorded cash refunds cannot exceed the order total.' });
+    }
+    await pool.query(
+      'INSERT INTO cash_refunds (order_id, amount, reason, recorded_by) VALUES ($1, $2, $3, $4)',
+      [orderId, amount, reason, recordedBy]
+    );
+    res.status(201).json({ ok: true });
+  } catch (error) {
+    console.error('Cash refund record error:', error);
+    res.status(500).json({ error: 'Could not record cash refund.' });
   }
 });
 
