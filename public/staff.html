@@ -21,6 +21,11 @@
         .status-btns{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;}
         h2,h3{margin:24px 0 12px;}
         hr{margin:20px 0;border-color:#3d2b1a;}
+        .menu-add-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:12px 0;}
+        .menu-add-form input,.menu-add-form select{width:100%;margin:0;background:#f0e8d8;color:#241a0e;}
+        .menu-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 4px;border-top:1px solid #3d2b1a;flex-wrap:wrap;}
+        .menu-row small{display:block;color:#c9b99f;margin-top:4px;}
+        .unavailable{opacity:.6;}
     </style>
 </head>
 <body>
@@ -37,7 +42,26 @@
             <div class="table-card" style="flex:3"><h3>📋 Live Orders</h3><div id="ordersList"></div></div>
         </div>
         <hr>
-        <div class="table-card"><h3>📊 Today's Analytics</h3><div id="analytics"></div></div>
+        <div class="table-card">
+            <h3>🍽️ Menu Management</h3>
+            <p>Staff can add menu items and change whether an item is available. Existing names and prices cannot be edited here.</p>
+            <div class="menu-add-form">
+                <input id="newMenuName" placeholder="New food or drink name" maxlength="100">
+                <select id="newMenuCategory">
+                    <option value="specials">Specials</option>
+                    <option value="mains">Main dishes</option>
+                    <option value="veg">Vegetarian</option>
+                    <option value="bev">Drinks</option>
+                </select>
+                <input id="newMenuPrice" type="number" min="0.01" step="0.01" placeholder="Price">
+                <select id="newMenuWeight">
+                    <option value="false">Per item</option>
+                    <option value="true">Per kg</option>
+                </select>
+                <button class="btn-sm" onclick="addMenuItem()">Add menu item</button>
+            </div>
+            <div id="menuList"></div>
+        </div>\n        <div class="table-card"><h3>📊 Today's Analytics</h3><div id="analytics"></div></div>
     </div>
 </div>
 <script>
@@ -47,7 +71,7 @@
         fetch('/api/admin/tables', { headers: { 'x-admin-password': pwd } })
             .then(res => { if(res.ok) { adminPassword = pwd; document.getElementById('loginDiv').style.display='none'; document.getElementById('dashboard').style.display='block'; loadAll(); setInterval(loadAll, 5000); } else alert('Wrong password'); });
     }
-    async function loadAll() { await loadTables(); await loadOrders(); await loadAnalytics(); }
+    async function loadAll() { await loadTables(); await loadOrders(); await loadAnalytics(); await loadMenu(); }
     async function loadTables() {
         const res = await fetch('/api/admin/tables', { headers: { 'x-admin-password': adminPassword } });
         const data = await res.json();
@@ -112,6 +136,71 @@
             <p>💰 Revenue: ${data.revenue} br</p>
             <p>🔥 Top items: ${data.topItems.join(', ') || 'none'}</p>
         `;
+    }
+
+    async function loadMenu() {
+        try {
+            const res = await fetch('/api/admin/menu', { headers: { 'x-admin-password': adminPassword } });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || 'Could not load menu');
+            document.getElementById('menuList').innerHTML = data.items.map(item => `
+                <div class="menu-row ${item.available ? '' : 'unavailable'}">
+                    <div><strong>${escapeMenuText(item.name)}</strong>
+                        <small>${escapeMenuText(item.category)} · ${item.price} birr ${item.byWeight ? 'per kg' : 'per item'} · ${item.available ? 'Available' : 'Unavailable'}</small>
+                    </div>
+                    <button class="btn-sm" onclick="setMenuAvailability('${item.id}', ${!item.available})">${item.available ? 'Make unavailable' : 'Make available'}</button>
+                </div>
+            `).join('');
+        } catch (error) {
+            document.getElementById('menuList').textContent = error.message;
+        }
+    }
+
+    async function addMenuItem() {
+        const name = document.getElementById('newMenuName').value.trim();
+        const category = document.getElementById('newMenuCategory').value;
+        const price = document.getElementById('newMenuPrice').value;
+        const byWeight = document.getElementById('newMenuWeight').value === 'true';
+        if (!name || !price || Number(price) <= 0) {
+            alert('Enter the item name and a price greater than zero.');
+            return;
+        }
+        try {
+            const res = await fetch('/api/admin/menu', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'x-admin-password': adminPassword },
+                body: JSON.stringify({ name, category, price, byWeight })
+            });
+            const data = await res.json();
+            if (!res.ok || !data.ok) throw new Error(data.error || 'Could not add menu item');
+            document.getElementById('newMenuName').value = '';
+            document.getElementById('newMenuPrice').value = '';
+            await loadMenu();
+            alert('Menu item added.');
+        } catch (error) {
+            alert(error.message);
+        }
+    }
+
+    async function setMenuAvailability(id, available) {
+        try {
+            const res = await fetch('/api/admin/menu/' + encodeURIComponent(id) + '/availability', {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json', 'x-admin-password': adminPassword },
+                body: JSON.stringify({ available })
+            });
+            const data = await res.json();
+            if (!res.ok || !data.ok) throw new Error(data.error || 'Could not update availability');
+            await loadMenu();
+        } catch (error) {
+            alert(error.message);
+        }
+    }
+
+    function escapeMenuText(value) {
+        return String(value).replace(/[&<>"']/g, char => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        })[char]);
     }
 </script>
 </body>
