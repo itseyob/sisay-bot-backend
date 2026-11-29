@@ -697,6 +697,42 @@ app.get('/api/admin/analytics', adminAuth, async (req, res) => {
   }
 });
 
+// ========== MANAGER ENDPOINTS ==========
+// Configure MANAGER_PASSWORD privately in the Test Render environment.
+const MANAGER_PASSWORD = process.env.MANAGER_PASSWORD;
+const managerAuth = (req, res, next) => {
+  if (!MANAGER_PASSWORD) return res.status(503).json({ error: 'Manager login is not configured on this server.' });
+  if (req.headers['x-manager-password'] !== MANAGER_PASSWORD) return res.status(401).json({ error: 'Unauthorized' });
+  next();
+};
+app.post('/api/manager/login', (req, res) => {
+  if (!MANAGER_PASSWORD) return res.status(503).json({ error: 'Manager login is not configured on this server.' });
+  if (typeof req.body.password !== 'string' || req.body.password !== MANAGER_PASSWORD) return res.status(401).json({ error: 'Incorrect manager password.' });
+  res.json({ ok: true });
+});
+app.get('/api/manager/menu', managerAuth, async (req, res) => {
+  try {
+    const result = await pool.query('SELECT id, name, category, price, by_weight, available FROM menu_items ORDER BY category, name');
+    res.json({ items: result.rows.map(item => ({ id:item.id, name:item.name, category:item.category, price:Number(item.price), byWeight:item.by_weight, available:item.available })) });
+  } catch (error) {
+    console.error('Manager menu fetch error:', error);
+    res.status(500).json({ error: 'Could not load menu items.' });
+  }
+});
+app.patch('/api/manager/menu/:id', managerAuth, async (req, res) => {
+  try {
+    const cleanName = typeof req.body.name === 'string' ? req.body.name.trim() : '';
+    const price = Number(req.body.price);
+    if (!cleanName || cleanName.length > 100 || !Number.isFinite(price) || price <= 0 || price > 100000000) return res.status(400).json({ error: 'Enter a valid menu name and price.' });
+    const result = await pool.query('UPDATE menu_items SET name = $1, price = $2 WHERE id = $3 RETURNING id', [cleanName, price, req.params.id]);
+    if (!result.rowCount) return res.status(404).json({ error: 'Menu item not found.' });
+    res.json({ ok: true });
+  } catch (error) {
+    console.error('Manager menu update error:', error);
+    res.status(500).json({ error: 'Could not update menu item.' });
+  }
+});
+
 // Serve static frontend files
 app.use(express.static('public'));
 
