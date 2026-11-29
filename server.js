@@ -556,6 +556,10 @@ app.post('/api/staff/change-password', async (req, res) => {
     res.status(500).json({ error: 'Could not change password.' });
   }
 });
+const requireStaffRoles = (...roles) => (req, res, next) => {
+  if (!req.staffUser || !roles.includes(req.staffUser.role)) return res.status(403).json({ error: 'Your staff role does not have permission for this action.' });
+  next();
+};
 const adminAuth = async (req, res, next) => {
   try {
     const token = verifyStaffToken((req.headers.authorization || '').replace(/^Bearer\s+/i, ''));
