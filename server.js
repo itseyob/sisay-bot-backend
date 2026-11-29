@@ -1130,7 +1130,8 @@ app.post('/api/manager/staff', managerAuth, async (req, res) => {
     const role = req.body.role;
     const permissions = req.body.permissions === undefined ? ROLE_DEFAULT_PERMISSIONS[role] : normalizePermissions(role, req.body.permissions);
     if (!/^[a-z0-9._-]{3,50}$/.test(username) || !displayName || displayName.length > 100 ||
-        password.length < 10 || password.length > 200 || !STAFF_ROLES.includes(role) || !Array.isArray(permissions)) {
+        password.length < 10 || password.length > 200 || !STAFF_ROLES.includes(role) ||
+        (req.body.permissions !== undefined && !Array.isArray(req.body.permissions)) || !Array.isArray(permissions)) {
       return res.status(400).json({ error: 'Enter a valid username, name, role and temporary password of at least 10 characters.' });
     }
     const passwordHash = await hashStaffPassword(password);
