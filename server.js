@@ -1016,7 +1016,7 @@ app.get('/api/manager/orders', managerAuth, async (req, res) => {
 app.get('/api/manager/analytics', managerAuth, async (req, res) => {
   try {
     const range = ['today', 'week', 'month'].includes(req.query.range) ? req.query.range : 'today';
-    const interval = range === 'week' ? '7 days' : range === 'month' ? '1 month' : '1 day';
+    const interval = range === 'week' ? '7 days' : range === 'month' ? '30 days' : '1 day';
     const summary = await pool.query(
       `SELECT COUNT(*) FILTER (WHERE status <> 'cancelled')::int AS "todayOrders",
               COALESCE(SUM(total) FILTER (WHERE status NOT IN ('cancelled', 'rejected')), 0)::numeric AS revenue,
