@@ -110,13 +110,13 @@ hr{border-color:var(--border2)}.menu-row{border-top:1px solid var(--border)}
     <div id="dashboard" class="dashboard">
         <h1>🪑 Sisay Staff Dashboard</h1>
         <div style="display:flex;gap:20px;flex-wrap:wrap;">
-            <div class="table-card" style="flex:2"><h3>Tables</h3><div id="tablesGrid" class="grid"></div></div>
-            <div class="table-card" style="flex:3"><h3>📋 Live Orders</h3><div id="ordersList"></div></div>
+            <div class="table-card" id="tablesPanel" style="flex:2"><h3>Tables</h3><div id="tablesGrid" class="grid"></div></div>
+            <div class="table-card" id="ordersPanel" style="flex:3"><h3>📋 Live Orders</h3><div id="ordersList"></div></div>
         </div>
         <hr>
-        <div class="table-card">
+        <div class="table-card" id="menuPanel">
             <h3>🍽️ Menu Management</h3>
-            <p>Staff can add menu items and change whether an item is available. Existing names and prices cannot be edited here.</p>
+            <p>Staff cannot add dishes or edit names or prices. Availability changes require manager permission.</p>
             <p class="staff-menu-note">You can only change whether an existing menu item is available. Contact the manager to add a dish or change its name or price.</p>
             <div id="menuList"></div>
         </div>\n        <div class="table-card"><h3>📊 Today's Analytics</h3><div id="analytics"></div></div>
@@ -190,6 +190,10 @@ hr{border-color:var(--border2)}.menu-row{border-top:1px solid var(--border)}
         if (can('view_basic_analytics')) tasks.push(loadAnalytics());
         if (can('view_menu')) tasks.push(loadMenu());
         await Promise.allSettled(tasks);
+        document.getElementById('tablesPanel').style.display = can('view_tables') ? '' : 'none';
+        document.getElementById('ordersPanel').style.display = can('view_orders') ? '' : 'none';
+        document.getElementById('menuPanel').style.display = can('view_menu') ? '' : 'none';
+        document.getElementById('analyticsPanel').style.display = can('view_basic_analytics') ? '' : 'none';
     }
     async function loadTables() {
         const res = await fetch('/api/admin/tables', { headers: authHeaders() });
