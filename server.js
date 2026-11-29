@@ -841,6 +841,67 @@ app.patch('/api/manager/menu/:id/availability', managerAuth, async (req, res) =>
     res.status(500).json({ error: 'Could not change menu availability.' });
   }
 });
+
+app.get('/api/manager/tables', managerAuth, async (req, res) => {
+  try {
+    const result = await pool.query('SELECT table_number, session_token, active FROM table_sessions');
+    const tables = {};
+    for (let i = 1; i <= 20; i++) tables[i] = { active: false };
+    for (const row of result.rows) tables[row.table_number] = row.active ? { active: true, session: row.session_token } : { active: false };
+    res.json({ tables });
+  } catch (error) {
+    console.error('Manager tables error:', error);
+    res.status(500).json({ error: 'Could not load tables.' });
+  }
+});
+app.post('/api/manager/tables/:table/activate', managerAuth, async (req, res) => {
+  try {
+    const table = Number(req.params.table);
+    if (!isValidTable(table)) return res.status(400).json({ error: 'Invalid table.' });
+    const sessionToken = crypto.randomBytes(4).toString('hex').toUpperCase();
+    await pool.query(`INSERT INTO table_sessions (table_number, session_token, active, updated_at) VALUES ($1, $2, TRUE, NOW()) ON CONFLICT (table_number) DO UPDATE SET session_token = EXCLUDED.session_token, active = TRUE, updated_at = NOW()`, [table, sessionToken]);
+    res.json({ ok: true, session: sessionToken, qrUrl: `/customer.html?table=${table}&session=${sessionToken}` });
+  } catch (error) {
+    console.error('Manager activate table error:', error);
+    res.status(500).json({ error: 'Could not activate table.' });
+  }
+});
+app.post('/api/manager/tables/:table/deactivate', managerAuth, async (req, res) => {
+  try {
+    const table = Number(req.params.table);
+    if (!isValidTable(table)) return res.status(400).json({ error: 'Invalid table.' });
+    await pool.query('UPDATE table_sessions SET active = FALSE, updated_at = NOW() WHERE table_number = $1', [table]);
+    res.json({ ok: true });
+  } catch (error) {
+    console.error('Manager deactivate table error:', error);
+    res.status(500).json({ error: 'Could not deactivate table.' });
+  }
+});
+app.get('/api/manager/operations-orders', managerAuth, async (req, res) => {
+  try {
+    const result = await pool.query(`SELECT o.id, o.order_number AS "orderNumber", o.table_number AS "table", o.total, o.status, o.created_at AS "createdAt",
+      COALESCE(json_agg(json_build_object('id', oi.menu_item_id, 'name', oi.item_name, 'qty', oi.quantity, 'kg', oi.kg, 'price', CASE WHEN oi.kg IS NOT NULL THEN oi.unit_price * oi.kg ELSE oi.unit_price END)) FILTER (WHERE oi.id IS NOT NULL), '[]'::json) AS items
+      FROM orders o LEFT JOIN order_items oi ON oi.order_id = o.id
+      WHERE o.status NOT IN ('cancelled', 'served', 'rejected') GROUP BY o.id ORDER BY o.created_at ASC LIMIT 100`);
+    res.json({ orders: result.rows });
+  } catch (error) {
+    console.error('Manager operations orders error:', error);
+    res.status(500).json({ error: 'Could not load active orders.' });
+  }
+});
+app.post('/api/manager/operations-orders/:id/status', managerAuth, async (req, res) => {
+  try {
+    const status = req.body.status;
+    const allowed = ['approved', 'preparing', 'ready', 'served', 'rejected'];
+    if (!/^\d+$/.test(String(req.params.id)) || !allowed.includes(status)) return res.status(400).json({ error: 'Invalid order status update.' });
+    const result = await pool.query('UPDATE orders SET status = $1, updated_at = NOW() WHERE id = $2 RETURNING id', [status, req.params.id]);
+    if (!result.rowCount) return res.status(404).json({ error: 'Order not found.' });
+    res.json({ ok: true });
+  } catch (error) {
+    console.error('Manager order status error:', error);
+    res.status(500).json({ error: 'Could not update order status.' });
+  }
+});
 app.get('/api/manager/menu', managerAuth, async (req, res) => {
   try {
     const result = await pool.query('SELECT id, name, category, price, by_weight, available FROM menu_items ORDER BY category, name');
