@@ -91,7 +91,9 @@ async function initializeDatabase() {
       );
 
       ALTER TABLE staff_users ADD COLUMN IF NOT EXISTS permissions JSONB NOT NULL DEFAULT '[]'::jsonb;
+      ALTER TABLE staff_users DROP CONSTRAINT IF EXISTS staff_users_role_check;
       UPDATE staff_users SET role = 'kitchen_staff' WHERE role = 'staff';
+      ALTER TABLE staff_users ADD CONSTRAINT staff_users_role_check CHECK (role IN ('waiter', 'kitchen_staff', 'supervisor', 'staff'));
       UPDATE staff_users
       SET permissions = CASE role
         WHEN 'waiter' THEN '["view_tables","view_orders","update_orders","view_menu"]'::jsonb
@@ -100,8 +102,6 @@ async function initializeDatabase() {
         ELSE '["view_orders","update_orders"]'::jsonb
       END
       WHERE permissions = '[]'::jsonb;
-      ALTER TABLE staff_users DROP CONSTRAINT IF EXISTS staff_users_role_check;
-      ALTER TABLE staff_users ADD CONSTRAINT staff_users_role_check CHECK (role IN ('waiter', 'kitchen_staff', 'supervisor', 'staff'));
 
       ALTER TABLE orders ADD COLUMN IF NOT EXISTS handled_by_staff_id BIGINT REFERENCES staff_users(id) ON DELETE SET NULL;
       ALTER TABLE orders ADD COLUMN IF NOT EXISTS handled_by_staff_name TEXT;
