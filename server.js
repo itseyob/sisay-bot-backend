@@ -141,7 +141,6 @@ app.use(bodyParser.json());
 // ========== ENVIRONMENT VARIABLES (set on Render) ==========
 const BOT_TOKEN = process.env.BOT_TOKEN;
 const CHAT_ID = process.env.CHAT_ID;
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin123';
 const API_KEY = process.env.API_KEY; // optional, not used but kept for compatibility
 
 let bot = null;
