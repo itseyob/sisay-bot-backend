@@ -91,6 +91,15 @@ async function initializeDatabase() {
       );
 
       ALTER TABLE staff_users ADD COLUMN IF NOT EXISTS permissions JSONB NOT NULL DEFAULT '[]'::jsonb;
+      UPDATE staff_users SET role = 'kitchen_staff' WHERE role = 'staff';
+      UPDATE staff_users
+      SET permissions = CASE role
+        WHEN 'waiter' THEN '["view_tables","view_orders","update_orders","view_menu"]'::jsonb
+        WHEN 'kitchen_staff' THEN '["view_orders","update_orders"]'::jsonb
+        WHEN 'supervisor' THEN '["view_tables","manage_tables","view_orders","update_orders","view_menu","toggle_menu_availability","view_basic_analytics"]'::jsonb
+        ELSE '["view_orders","update_orders"]'::jsonb
+      END
+      WHERE permissions = '[]'::jsonb;
       ALTER TABLE staff_users DROP CONSTRAINT IF EXISTS staff_users_role_check;
       ALTER TABLE staff_users ADD CONSTRAINT staff_users_role_check CHECK (role IN ('waiter', 'kitchen_staff', 'supervisor', 'staff'));
 
@@ -987,31 +996,61 @@ app.get('/api/manager/orders', managerAuth, async (req, res) => {
 });
 app.get('/api/manager/analytics', managerAuth, async (req, res) => {
   try {
+    const range = ['today', 'week', 'month'].includes(req.query.range) ? req.query.range : 'today';
+    const interval = range === 'week' ? '7 days' : range === 'month' ? '1 month' : '1 day';
     const summary = await pool.query(
       `SELECT COUNT(*) FILTER (WHERE status <> 'cancelled')::int AS "todayOrders",
               COALESCE(SUM(total) FILTER (WHERE status NOT IN ('cancelled', 'rejected')), 0)::numeric AS revenue,
               COUNT(*) FILTER (WHERE status = 'cancelled')::int AS cancellations,
               COUNT(*) FILTER (WHERE status = 'served')::int AS fulfilled,
               COALESCE(AVG(EXTRACT(EPOCH FROM (updated_at - created_at))) FILTER (WHERE status = 'served'), 0)::numeric AS "avgFulfillmentSeconds"
-       FROM orders WHERE created_at::date = CURRENT_DATE`
+       FROM orders WHERE created_at >= date_trunc('day', NOW()) - ($1::interval - INTERVAL '1 day')`,
+      [interval]
     );
     const top = await pool.query(
       `SELECT oi.item_name AS name, SUM(oi.quantity)::int AS quantity
        FROM order_items oi JOIN orders o ON o.id = oi.order_id
-       WHERE o.created_at::date = CURRENT_DATE AND o.status NOT IN ('cancelled', 'rejected')
-       GROUP BY oi.item_name ORDER BY quantity DESC LIMIT 5`
+       WHERE o.created_at >= date_trunc('day', NOW()) - ($1::interval - INTERVAL '1 day')
+         AND o.status NOT IN ('cancelled', 'rejected')
+       GROUP BY oi.item_name ORDER BY quantity DESC LIMIT 5`,
+      [interval]
     );
     const peak = await pool.query(
       `SELECT EXTRACT(HOUR FROM created_at)::int AS hour, COUNT(*)::int AS orders
-       FROM orders WHERE created_at::date = CURRENT_DATE
-       GROUP BY EXTRACT(HOUR FROM created_at) ORDER BY orders DESC LIMIT 3`
+       FROM orders
+       WHERE created_at >= date_trunc('day', NOW()) - ($1::interval - INTERVAL '1 day')
+       GROUP BY EXTRACT(HOUR FROM created_at) ORDER BY orders DESC LIMIT 3`,
+      [interval]
     );
-    res.json({ ...summary.rows[0], revenue: Number(summary.rows[0].revenue),
+    const byStaff = await pool.query(
+      `SELECT COALESCE(handled_by_staff_name, 'Not assigned') AS name,
+              COUNT(*)::int AS orders,
+              COALESCE(SUM(total) FILTER (WHERE status NOT IN ('cancelled','rejected')),0)::numeric AS sales
+       FROM orders
+       WHERE created_at >= date_trunc('day', NOW()) - ($1::interval - INTERVAL '1 day')
+       GROUP BY handled_by_staff_name ORDER BY orders DESC LIMIT 10`,
+      [interval]
+    );
+    res.json({ range, ...summary.rows[0], revenue: Number(summary.rows[0].revenue),
       avgFulfillmentSeconds: Math.round(Number(summary.rows[0].avgFulfillmentSeconds)),
-      topItems: top.rows, peakHours: peak.rows });
+      topItems: top.rows, peakHours: peak.rows,
+      staffPerformance: byStaff.rows.map(row => ({...row, sales:Number(row.sales)})) });
   } catch (error) {
     console.error('Manager analytics error:', error);
     res.status(500).json({ error: 'Could not load manager reports.' });
+  }
+});
+app.get('/api/manager/activity', managerAuth, async (req, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT id, actor_name AS "actorName", actor_role AS "actorRole",
+              action, details, created_at AS "createdAt"
+       FROM activity_logs ORDER BY created_at DESC LIMIT 200`
+    );
+    res.json({ activities: result.rows });
+  } catch (error) {
+    console.error('Manager activity log error:', error);
+    res.status(500).json({ error: 'Could not load activity history.' });
   }
 });
 // Manager records cash refunds only. This system does not process electronic payments.
