@@ -619,6 +619,7 @@ app.post('/api/staff/change-password', async (req, res) => {
       [passwordHash, token.id]
     );
     if (!result.rowCount) return res.status(401).json({ error: 'Staff account is inactive.' });
+    await recordActivity({ actorName: token.username, actorRole: 'staff', action: 'staff_password_changed', details: { staffId: token.id } });
     res.json({ ok: true });
   } catch (error) {
     console.error('Staff password change error:', error);
@@ -1101,6 +1102,7 @@ app.post('/api/manager/refunds', managerAuth, async (req, res) => {
       'INSERT INTO cash_refunds (order_id, amount, reason, recorded_by) VALUES ($1, $2, $3, $4)',
       [orderId, amount, reason, recordedBy]
     );
+    await recordActivity({ action: 'cash_refund_recorded', details: { orderId, amount, reason, recordedBy } });
     res.status(201).json({ ok: true });
   } catch (error) {
     console.error('Cash refund record error:', error);
