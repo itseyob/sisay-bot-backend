@@ -582,7 +582,7 @@ const adminAuth = async (req, res, next) => {
 
 // Staff menu permissions: add items and change availability only.
 // Editing existing names and prices is reserved for future manager tools.
-app.get('/api/admin/menu', adminAuth, async (req, res) => {
+app.get('/api/admin/menu', adminAuth, requireStaffRoles('staff', 'supervisor'), async (req, res) => {
   try {
     const result = await pool.query(
       'SELECT id, name, category, price, by_weight, available FROM menu_items ORDER BY category, id'
@@ -601,7 +601,7 @@ app.get('/api/admin/menu', adminAuth, async (req, res) => {
   }
 });
 
-app.post('/api/admin/menu', adminAuth, async (req, res) => {
+app.post('/api/admin/menu', adminAuth, requireStaffRoles('staff', 'supervisor'), async (req, res) => {
   try {
     const { name, category, price, byWeight } = req.body;
     const allowedCategories = ['specials', 'mains', 'veg', 'bev'];
@@ -626,7 +626,7 @@ app.post('/api/admin/menu', adminAuth, async (req, res) => {
   }
 });
 
-app.patch('/api/admin/menu/:id/availability', adminAuth, async (req, res) => {
+app.patch('/api/admin/menu/:id/availability', adminAuth, requireStaffRoles('staff', 'supervisor'), async (req, res) => {
   try {
     const { available } = req.body;
     if (typeof available !== 'boolean') {
