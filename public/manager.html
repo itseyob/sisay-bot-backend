@@ -121,7 +121,7 @@ $('createStaff').addEventListener('click',async()=>{
 });
 $('staffRows').addEventListener('click',async e=>{
  const save=e.target.closest('[data-save-permissions]'),toggle=e.target.closest('[data-toggle-staff]'),reset=e.target.closest('[data-reset-staff]');
- if(save){try{const id=save.dataset.savePermissions,role=document.querySelector('[data-role-id="'+id+'"]').value,permissions=selectedPermissions(document.querySelector('[data-permissions-id="'+id+'']'));await api('/api/manager/staff/'+id,{method:'PATCH',body:JSON.stringify({role,permissions})});notify('Staff access updated.');await loadStaff()}catch(err){notify(err.message,true)}return}
+ if(save){try{const id=save.dataset.savePermissions,role=document.querySelector('[data-role-id="'+id+'"]').value,permissions=selectedPermissions(document.querySelector('[data-permissions-id="'+id+'"]'));await api('/api/manager/staff/'+id,{method:'PATCH',body:JSON.stringify({role,permissions})});notify('Staff access updated.');await loadStaff()}catch(err){notify(err.message,true)}return}
  try{
   if(toggle){const active=toggle.dataset.active!=='true';await api('/api/manager/staff/'+toggle.dataset.toggleStaff,{method:'PATCH',body:JSON.stringify({active})});notify(active?'Staff account activated.':'Staff account deactivated.');await loadStaff()}
   if(reset){const data=await api('/api/manager/staff/'+reset.dataset.resetStaff+'/reset-password',{method:'POST',body:JSON.stringify({})});window.prompt('Copy this temporary password and give it to the staff member. It will not be shown again:',data.temporaryPassword);await loadStaff()}
