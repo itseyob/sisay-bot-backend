@@ -64,6 +64,24 @@ body{background:var(--bg);color:var(--text);font-family:var(--font);transition:b
 .status-step{padding:4px 12px;border-radius:20px;font-size:12px;background:var(--surface2);color:var(--text3);}
 .status-step.active{background:var(--sage);color:white;}
 .cancel-order-btn{background:var(--terra-ll);border:1px solid var(--terra);color:var(--terra);border-radius:30px;padding:6px 12px;font-size:11px;cursor:pointer;margin-top:8px;}
+
+/* Customer UI polish, preserving the established Sisay earth-tone palette */
+button,.place-btn,.add-btn,.cart-fab,.page-tab,.lang-btn{-webkit-tap-highlight-color:transparent}
+button,.place-btn,.add-btn,.cart-fab{transition:transform .18s ease,box-shadow .18s ease,filter .18s ease}
+button:focus-visible,.place-btn:focus-visible,.add-btn:focus-visible,.page-tab:focus-visible,.lang-btn:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+.item-card,.order-card,.table-pill-modern{box-shadow:0 5px 18px rgba(54,37,18,.045)}
+.item-card{transition:transform .2s ease,box-shadow .2s ease,border-color .2s ease}
+.item-card:hover{transform:translateY(-3px);box-shadow:0 12px 28px rgba(54,37,18,.10)}
+.add-btn:active,.place-btn:active,.cart-fab:active{transform:scale(.97)}
+.cart-fab{box-shadow:0 10px 28px rgba(61,43,26,.24)}
+.drawer{box-shadow:-18px 0 55px rgba(24,16,8,.18)}
+input,select{max-width:100%;font:inherit}
+#sessionForm{width:min(100%,460px)}
+#sessionForm input,#sessionForm select{min-height:48px}
+@media(max-width:600px){body{padding-bottom:calc(90px + env(safe-area-inset-bottom))}.hero{padding-left:16px;padding-right:16px}.hero-title{font-size:clamp(27px,8vw,38px)}.items-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}.item-card{min-width:0}.item-name{font-size:14px}.item-price{font-size:15px}.cart-fab{bottom:calc(16px + env(safe-area-inset-bottom));right:16px}.page-nav{position:sticky;top:0;z-index:20;backdrop-filter:blur(14px)}.drawer{width:min(100%,440px)}}
+@media(max-width:380px){.items-grid{grid-template-columns:1fr}.hero-top{gap:8px}.lang-sw{gap:4px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important;transition-duration:.01ms!important}}
+
 </style>
 </head>
 <body>
