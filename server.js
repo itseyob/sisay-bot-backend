@@ -852,6 +852,35 @@ app.patch('/api/manager/menu/:id', managerAuth, async (req, res) => {
   }
 });
 
+app.get('/api/manager/analytics', managerAuth, async (req, res) => {
+  try {
+    const summary = await pool.query(
+      `SELECT COUNT(*) FILTER (WHERE status <> 'cancelled')::int AS "todayOrders",
+              COALESCE(SUM(total) FILTER (WHERE status NOT IN ('cancelled', 'rejected')), 0)::numeric AS revenue,
+              COUNT(*) FILTER (WHERE status = 'cancelled')::int AS cancellations,
+              COUNT(*) FILTER (WHERE status = 'served')::int AS fulfilled,
+              COALESCE(AVG(EXTRACT(EPOCH FROM (updated_at - created_at))) FILTER (WHERE status = 'served'), 0)::numeric AS "avgFulfillmentSeconds"
+       FROM orders WHERE created_at::date = CURRENT_DATE`
+    );
+    const top = await pool.query(
+      `SELECT oi.item_name AS name, SUM(oi.quantity)::int AS quantity
+       FROM order_items oi JOIN orders o ON o.id = oi.order_id
+       WHERE o.created_at::date = CURRENT_DATE AND o.status NOT IN ('cancelled', 'rejected')
+       GROUP BY oi.item_name ORDER BY quantity DESC LIMIT 5`
+    );
+    const peak = await pool.query(
+      `SELECT EXTRACT(HOUR FROM created_at)::int AS hour, COUNT(*)::int AS orders
+       FROM orders WHERE created_at::date = CURRENT_DATE
+       GROUP BY EXTRACT(HOUR FROM created_at) ORDER BY orders DESC LIMIT 3`
+    );
+    res.json({ ...summary.rows[0], revenue: Number(summary.rows[0].revenue),
+      avgFulfillmentSeconds: Math.round(Number(summary.rows[0].avgFulfillmentSeconds)),
+      topItems: top.rows, peakHours: peak.rows });
+  } catch (error) {
+    console.error('Manager analytics error:', error);
+    res.status(500).json({ error: 'Could not load manager reports.' });
+  }
+});
 // Manager records cash refunds only. This system does not process electronic payments.
 app.get('/api/manager/refunds', managerAuth, async (req, res) => {
   try {
