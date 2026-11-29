@@ -470,6 +470,71 @@ const adminAuth = (req, res, next) => {
   next();
 };
 
+// Staff menu permissions: add items and change availability only.
+// Editing existing names and prices is reserved for future manager tools.
+app.get('/api/admin/menu', adminAuth, async (req, res) => {
+  try {
+    const result = await pool.query(
+      'SELECT id, name, category, price, by_weight, available FROM menu_items ORDER BY category, id'
+    );
+    res.json({ items: result.rows.map(item => ({
+      id: item.id,
+      name: item.name,
+      category: item.category,
+      price: Number(item.price),
+      byWeight: item.by_weight,
+      available: item.available
+    })) });
+  } catch (error) {
+    console.error('Staff menu fetch error:', error);
+    res.status(500).json({ error: 'Could not load menu' });
+  }
+});
+
+app.post('/api/admin/menu', adminAuth, async (req, res) => {
+  try {
+    const { name, category, price, byWeight } = req.body;
+    const allowedCategories = ['specials', 'mains', 'veg', 'bev'];
+    const cleanName = typeof name === 'string' ? name.trim() : '';
+    const numericPrice = Number(price);
+    if (!cleanName || cleanName.length > 100 ||
+        !allowedCategories.includes(category) ||
+        !Number.isFinite(numericPrice) || numericPrice <= 0 ||
+        typeof byWeight !== 'boolean') {
+      return res.status(400).json({ error: 'Please enter a valid name, category, price and price type.' });
+    }
+
+    const id = 'item_' + require('crypto').randomBytes(6).toString('hex');
+    await pool.query(
+      'INSERT INTO menu_items (id, name, category, price, by_weight, available) VALUES ($1, $2, $3, $4, $5, TRUE)',
+      [id, cleanName, category, numericPrice, byWeight]
+    );
+    res.json({ ok: true, id });
+  } catch (error) {
+    console.error('Add menu item error:', error);
+    res.status(500).json({ error: 'Could not add menu item' });
+  }
+});
+
+app.patch('/api/admin/menu/:id/availability', adminAuth, async (req, res) => {
+  try {
+    const { available } = req.body;
+    if (typeof available !== 'boolean') {
+      return res.status(400).json({ error: 'Invalid availability value' });
+    }
+    const result = await pool.query(
+      'UPDATE menu_items SET available = $1 WHERE id = $2 RETURNING id',
+      [available, req.params.id]
+    );
+    if (!result.rowCount) return res.status(404).json({ error: 'Menu item not found' });
+    res.json({ ok: true });
+  } catch (error) {
+    console.error('Change menu availability error:', error);
+    res.status(500).json({ error: 'Could not change menu availability' });
+  }
+});
+
+
 
 app.post('/api/admin/activate-table', adminAuth, async (req, res) => {
   try {
