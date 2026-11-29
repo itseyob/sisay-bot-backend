@@ -609,31 +609,7 @@ app.get('/api/admin/menu', adminAuth, requireStaffRoles('staff', 'supervisor'), 
   }
 });
 
-app.post('/api/admin/menu', adminAuth, requireStaffRoles('staff', 'supervisor'), async (req, res) => {
-  try {
-    const { name, category, price, byWeight } = req.body;
-    const allowedCategories = ['specials', 'mains', 'veg', 'bev'];
-    const cleanName = typeof name === 'string' ? name.trim() : '';
-    const numericPrice = Number(price);
-    if (!cleanName || cleanName.length > 100 ||
-        !allowedCategories.includes(category) ||
-        !Number.isFinite(numericPrice) || numericPrice <= 0 ||
-        typeof byWeight !== 'boolean') {
-      return res.status(400).json({ error: 'Please enter a valid name, category, price and price type.' });
-    }
-
-    const id = 'item_' + require('crypto').randomBytes(6).toString('hex');
-    await pool.query(
-      'INSERT INTO menu_items (id, name, category, price, by_weight, available) VALUES ($1, $2, $3, $4, $5, TRUE)',
-      [id, cleanName, category, numericPrice, byWeight]
-    );
-    res.json({ ok: true, id });
-  } catch (error) {
-    console.error('Add menu item error:', error);
-    res.status(500).json({ error: 'Could not add menu item' });
-  }
-});
-
+// Staff accounts cannot create or edit menu items.
 app.patch('/api/admin/menu/:id/availability', adminAuth, requireStaffRoles('staff', 'supervisor'), async (req, res) => {
   try {
     const { available } = req.body;
@@ -827,6 +803,43 @@ app.post('/api/manager/login', (req, res) => {
   if (!MANAGER_PASSWORD) return res.status(503).json({ error: 'Manager login is not configured on this server.' });
   if (typeof req.body.password !== 'string' || req.body.password !== MANAGER_PASSWORD) return res.status(401).json({ error: 'Incorrect manager password.' });
   res.json({ ok: true });
+});
+
+app.post('/api/manager/menu', managerAuth, async (req, res) => {
+  try {
+    const { name, category, price, byWeight } = req.body;
+    const allowedCategories = ['specials', 'mains', 'veg', 'bev'];
+    const cleanName = typeof name === 'string' ? name.trim() : '';
+    const numericPrice = Number(price);
+    if (!cleanName || cleanName.length > 100 || !allowedCategories.includes(category) ||
+        !Number.isFinite(numericPrice) || numericPrice <= 0 || numericPrice > 100000000 ||
+        typeof byWeight !== 'boolean') {
+      return res.status(400).json({ error: 'Enter a valid dish name, category, price and price type.' });
+    }
+    const id = 'item_' + crypto.randomBytes(6).toString('hex');
+    await pool.query(
+      'INSERT INTO menu_items (id, name, category, price, by_weight, available) VALUES ($1, $2, $3, $4, $5, TRUE)',
+      [id, cleanName, category, numericPrice, byWeight]
+    );
+    res.json({ ok: true, id });
+  } catch (error) {
+    console.error('Manager add menu item error:', error);
+    res.status(500).json({ error: 'Could not add the menu item.' });
+  }
+});
+app.patch('/api/manager/menu/:id/availability', managerAuth, async (req, res) => {
+  try {
+    if (typeof req.body.available !== 'boolean') return res.status(400).json({ error: 'Invalid availability value.' });
+    const result = await pool.query(
+      'UPDATE menu_items SET available = $1 WHERE id = $2 RETURNING id',
+      [req.body.available, req.params.id]
+    );
+    if (!result.rowCount) return res.status(404).json({ error: 'Menu item not found.' });
+    res.json({ ok: true });
+  } catch (error) {
+    console.error('Manager menu availability error:', error);
+    res.status(500).json({ error: 'Could not change menu availability.' });
+  }
 });
 app.get('/api/manager/menu', managerAuth, async (req, res) => {
   try {
