@@ -878,6 +878,7 @@ app.post('/api/manager/menu', managerAuth, async (req, res) => {
       'INSERT INTO menu_items (id, name, category, price, by_weight, available) VALUES ($1, $2, $3, $4, $5, TRUE)',
       [id, cleanName, category, numericPrice, byWeight]
     );
+    await recordActivity({ action: 'menu_item_added', details: { menuItemId: id, name: cleanName, price: numericPrice } });
     res.json({ ok: true, id });
   } catch (error) {
     console.error('Manager add menu item error:', error);
@@ -892,6 +893,7 @@ app.patch('/api/manager/menu/:id/availability', managerAuth, async (req, res) =>
       [req.body.available, req.params.id]
     );
     if (!result.rowCount) return res.status(404).json({ error: 'Menu item not found.' });
+    await recordActivity({ action: 'menu_availability_changed', details: { menuItemId: req.params.id, available: req.body.available } });
     res.json({ ok: true });
   } catch (error) {
     console.error('Manager menu availability error:', error);
@@ -917,6 +919,7 @@ app.post('/api/manager/tables/:table/activate', managerAuth, async (req, res) =>
     if (!isValidTable(table)) return res.status(400).json({ error: 'Invalid table.' });
     const sessionToken = crypto.randomBytes(4).toString('hex').toUpperCase();
     await pool.query(`INSERT INTO table_sessions (table_number, session_token, active, updated_at) VALUES ($1, $2, TRUE, NOW()) ON CONFLICT (table_number) DO UPDATE SET session_token = EXCLUDED.session_token, active = TRUE, updated_at = NOW()`, [table, sessionToken]);
+    await recordActivity({ action: 'table_activated', details: { table } });
     res.json({ ok: true, session: sessionToken, qrUrl: `/customer.html?table=${table}&session=${sessionToken}` });
   } catch (error) {
     console.error('Manager activate table error:', error);
@@ -928,6 +931,7 @@ app.post('/api/manager/tables/:table/deactivate', managerAuth, async (req, res) 
     const table = Number(req.params.table);
     if (!isValidTable(table)) return res.status(400).json({ error: 'Invalid table.' });
     await pool.query('UPDATE table_sessions SET active = FALSE, updated_at = NOW() WHERE table_number = $1', [table]);
+    await recordActivity({ action: 'table_deactivated', details: { table } });
     res.json({ ok: true });
   } catch (error) {
     console.error('Manager deactivate table error:', error);
@@ -953,6 +957,7 @@ app.post('/api/manager/operations-orders/:id/status', managerAuth, async (req, r
     if (!/^\d+$/.test(String(req.params.id)) || !allowed.includes(status)) return res.status(400).json({ error: 'Invalid order status update.' });
     const result = await pool.query('UPDATE orders SET status = $1, updated_at = NOW() WHERE id = $2 RETURNING id', [status, req.params.id]);
     if (!result.rowCount) return res.status(404).json({ error: 'Order not found.' });
+    await recordActivity({ action: 'order_status_changed', details: { orderId: Number(req.params.id), status } });
     res.json({ ok: true });
   } catch (error) {
     console.error('Manager order status error:', error);
@@ -975,6 +980,7 @@ app.patch('/api/manager/menu/:id', managerAuth, async (req, res) => {
     if (!cleanName || cleanName.length > 100 || !Number.isFinite(price) || price <= 0 || price > 100000000) return res.status(400).json({ error: 'Enter a valid menu name and price.' });
     const result = await pool.query('UPDATE menu_items SET name = $1, price = $2 WHERE id = $3 RETURNING id', [cleanName, price, req.params.id]);
     if (!result.rowCount) return res.status(404).json({ error: 'Menu item not found.' });
+    await recordActivity({ action: 'menu_item_edited', details: { menuItemId: req.params.id, name: cleanName, price } });
     res.json({ ok: true });
   } catch (error) {
     console.error('Manager menu update error:', error);
