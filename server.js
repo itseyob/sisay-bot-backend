@@ -852,6 +852,18 @@ app.patch('/api/manager/menu/:id', managerAuth, async (req, res) => {
   }
 });
 
+app.get('/api/manager/orders', managerAuth, async (req, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT id, order_number AS "orderNumber", table_number AS "table", total, status, created_at AS "createdAt"
+       FROM orders ORDER BY created_at DESC LIMIT 100`
+    );
+    res.json({ orders: result.rows });
+  } catch (error) {
+    console.error('Manager order list error:', error);
+    res.status(500).json({ error: 'Could not load recent orders.' });
+  }
+});
 app.get('/api/manager/analytics', managerAuth, async (req, res) => {
   try {
     const summary = await pool.query(
