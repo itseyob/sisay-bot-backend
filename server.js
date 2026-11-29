@@ -3,6 +3,9 @@ const cors = require('cors');
 const bodyParser = require('body-parser');
 const TelegramBot = require('node-telegram-bot-api');
 const { Pool } = require('pg');
+const crypto = require('crypto');
+const { promisify } = require('util');
+const scrypt = promisify(crypto.scrypt);
 
 const app = express();
 const pool = new Pool({
@@ -73,6 +76,18 @@ async function initializeDatabase() {
         session_token TEXT UNIQUE NOT NULL,
         active BOOLEAN DEFAULT TRUE,
         updated_at TIMESTAMPTZ DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS staff_users (
+        id BIGSERIAL PRIMARY KEY,
+        username TEXT UNIQUE NOT NULL,
+        display_name TEXT NOT NULL,
+        password_hash TEXT NOT NULL,
+        role TEXT NOT NULL CHECK (role IN ('waiter', 'staff', 'supervisor')),
+        active BOOLEAN NOT NULL DEFAULT TRUE,
+        must_change_password BOOLEAN NOT NULL DEFAULT TRUE,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
 
       CREATE INDEX IF NOT EXISTS idx_orders_table
@@ -463,11 +478,102 @@ app.post('/api/cancel-order/:orderId', async (req, res) => {
   }
 });
 
-// ========== STAFF ENDPOINTS (Admin) ==========
-const adminAuth = (req, res, next) => {
-  const pass = req.headers['x-admin-password'];
-  if (pass !== ADMIN_PASSWORD) return res.status(401).json({ error: 'Unauthorized' });
-  next();
+// ========== INDIVIDUAL STAFF AUTHENTICATION ==========
+const STAFF_SESSION_SECRET = process.env.STAFF_SESSION_SECRET;
+const STAFF_ROLES = ['waiter', 'staff', 'supervisor'];
+
+async function hashStaffPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = await scrypt(password, salt, 64);
+  return salt + ':' + derived.toString('hex');
+}
+async function verifyStaffPassword(password, stored) {
+  const [salt, hash] = String(stored || '').split(':');
+  if (!salt || !hash) return false;
+  const derived = await scrypt(password, salt, 64);
+  const expected = Buffer.from(hash, 'hex');
+  return expected.length === derived.length && crypto.timingSafeEqual(expected, derived);
+}
+function createStaffToken(user) {
+  const payload = Buffer.from(JSON.stringify({
+    id: user.id, username: user.username, exp: Math.floor(Date.now() / 1000) + 12 * 60 * 60
+  })).toString('base64url');
+  const signature = crypto.createHmac('sha256', STAFF_SESSION_SECRET).update(payload).digest('base64url');
+  return payload + '.' + signature;
+}
+function verifyStaffToken(token) {
+  if (!STAFF_SESSION_SECRET || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const expected = crypto.createHmac('sha256', STAFF_SESSION_SECRET).update(parts[0]).digest();
+  let supplied;
+  try { supplied = Buffer.from(parts[1], 'base64url'); } catch { return null; }
+  if (expected.length !== supplied.length || !crypto.timingSafeEqual(expected, supplied)) return null;
+  try {
+    const payload = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8'));
+    if (!payload.id || !payload.exp || payload.exp <= Math.floor(Date.now() / 1000)) return null;
+    return payload;
+  } catch { return null; }
+}
+app.post('/api/staff/login', async (req, res) => {
+  try {
+    if (!STAFF_SESSION_SECRET) return res.status(503).json({ error: 'Staff login is not configured on this server.' });
+    const username = typeof req.body.username === 'string' ? req.body.username.trim().toLowerCase() : '';
+    const password = typeof req.body.password === 'string' ? req.body.password : '';
+    if (!username || !password || username.length > 50) return res.status(400).json({ error: 'Enter your username and password.' });
+    const result = await pool.query(
+      'SELECT id, username, display_name, password_hash, role, active, must_change_password FROM staff_users WHERE username = $1',
+      [username]
+    );
+    const user = result.rows[0];
+    if (!user || !user.active || !(await verifyStaffPassword(password, user.password_hash))) {
+      return res.status(401).json({ error: 'Incorrect username or password.' });
+    }
+    res.json({
+      ok: true, token: createStaffToken(user),
+      user: { id: user.id, username: user.username, displayName: user.display_name, role: user.role, mustChangePassword: user.must_change_password }
+    });
+  } catch (error) {
+    console.error('Staff login error:', error);
+    res.status(500).json({ error: 'Could not sign in.' });
+  }
+});
+app.post('/api/staff/change-password', async (req, res) => {
+  try {
+    const token = verifyStaffToken((req.headers.authorization || '').replace(/^Bearer\s+/i, ''));
+    if (!token) return res.status(401).json({ error: 'Your session expired. Please sign in again.' });
+    const password = typeof req.body.password === 'string' ? req.body.password : '';
+    if (password.length < 10 || password.length > 200) return res.status(400).json({ error: 'Use a password with at least 10 characters.' });
+    const passwordHash = await hashStaffPassword(password);
+    const result = await pool.query(
+      'UPDATE staff_users SET password_hash = $1, must_change_password = FALSE, updated_at = NOW() WHERE id = $2 AND active = TRUE RETURNING id',
+      [passwordHash, token.id]
+    );
+    if (!result.rowCount) return res.status(401).json({ error: 'Staff account is inactive.' });
+    res.json({ ok: true });
+  } catch (error) {
+    console.error('Staff password change error:', error);
+    res.status(500).json({ error: 'Could not change password.' });
+  }
+});
+const adminAuth = async (req, res, next) => {
+  try {
+    const token = verifyStaffToken((req.headers.authorization || '').replace(/^Bearer\s+/i, ''));
+    if (!token) return res.status(401).json({ error: 'Please sign in again.' });
+    const result = await pool.query(
+      'SELECT id, username, display_name, role, active, must_change_password FROM staff_users WHERE id = $1',
+      [token.id]
+    );
+    const user = result.rows[0];
+    if (!user || !user.active) return res.status(401).json({ error: 'This staff account is inactive.' });
+    if (user.must_change_password) return res.status(403).json({ error: 'Change your temporary password before continuing.', mustChangePassword: true });
+    if (!STAFF_ROLES.includes(user.role)) return res.status(403).json({ error: 'This account does not have staff access.' });
+    req.staffUser = user;
+    next();
+  } catch (error) {
+    console.error('Staff authorization error:', error);
+    res.status(500).json({ error: 'Could not verify staff access.' });
+  }
 };
 
 // Staff menu permissions: add items and change availability only.
@@ -730,6 +836,79 @@ app.patch('/api/manager/menu/:id', managerAuth, async (req, res) => {
   } catch (error) {
     console.error('Manager menu update error:', error);
     res.status(500).json({ error: 'Could not update menu item.' });
+  }
+});
+
+// Manager-only staff account administration. Temporary passwords are shown only once.
+app.get('/api/manager/staff', managerAuth, async (req, res) => {
+  try {
+    const result = await pool.query(
+      'SELECT id, username, display_name AS "displayName", role, active, created_at AS "createdAt" FROM staff_users ORDER BY created_at DESC'
+    );
+    res.json({ staff: result.rows });
+  } catch (error) {
+    console.error('Manager staff list error:', error);
+    res.status(500).json({ error: 'Could not load staff accounts.' });
+  }
+});
+app.post('/api/manager/staff', managerAuth, async (req, res) => {
+  try {
+    const username = typeof req.body.username === 'string' ? req.body.username.trim().toLowerCase() : '';
+    const displayName = typeof req.body.displayName === 'string' ? req.body.displayName.trim() : '';
+    const password = typeof req.body.password === 'string' ? req.body.password : '';
+    const role = req.body.role;
+    if (!/^[a-z0-9._-]{3,50}$/.test(username) || !displayName || displayName.length > 100 ||
+        password.length < 10 || password.length > 200 || !STAFF_ROLES.includes(role)) {
+      return res.status(400).json({ error: 'Enter a valid username, name, role and temporary password of at least 10 characters.' });
+    }
+    const passwordHash = await hashStaffPassword(password);
+    const result = await pool.query(
+      'INSERT INTO staff_users (username, display_name, password_hash, role, must_change_password) VALUES ($1, $2, $3, $4, TRUE) RETURNING id, username, display_name AS "displayName", role, active',
+      [username, displayName, passwordHash, role]
+    );
+    res.status(201).json({ ok: true, staff: result.rows[0] });
+  } catch (error) {
+    if (error.code === '23505') return res.status(409).json({ error: 'That username is already in use.' });
+    console.error('Create staff account error:', error);
+    res.status(500).json({ error: 'Could not create staff account.' });
+  }
+});
+app.patch('/api/manager/staff/:id', managerAuth, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const { displayName, role, active } = req.body;
+    if (!Number.isSafeInteger(id) || id < 1 ||
+        (displayName !== undefined && (typeof displayName !== 'string' || !displayName.trim() || displayName.trim().length > 100)) ||
+        (role !== undefined && !STAFF_ROLES.includes(role)) ||
+        (active !== undefined && typeof active !== 'boolean')) {
+      return res.status(400).json({ error: 'Invalid staff account changes.' });
+    }
+    const result = await pool.query(
+      'UPDATE staff_users SET display_name = COALESCE($1, display_name), role = COALESCE($2, role), active = COALESCE($3, active), updated_at = NOW() WHERE id = $4 RETURNING id',
+      [displayName === undefined ? null : displayName.trim(), role === undefined ? null : role, active === undefined ? null : active, id]
+    );
+    if (!result.rowCount) return res.status(404).json({ error: 'Staff account not found.' });
+    res.json({ ok: true });
+  } catch (error) {
+    console.error('Update staff account error:', error);
+    res.status(500).json({ error: 'Could not update staff account.' });
+  }
+});
+app.post('/api/manager/staff/:id/reset-password', managerAuth, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ error: 'Invalid staff account.' });
+    const temporaryPassword = crypto.randomBytes(9).toString('base64url');
+    const passwordHash = await hashStaffPassword(temporaryPassword);
+    const result = await pool.query(
+      'UPDATE staff_users SET password_hash = $1, must_change_password = TRUE, updated_at = NOW() WHERE id = $2 RETURNING id',
+      [passwordHash, id]
+    );
+    if (!result.rowCount) return res.status(404).json({ error: 'Staff account not found.' });
+    res.json({ ok: true, temporaryPassword });
+  } catch (error) {
+    console.error('Reset staff password error:', error);
+    res.status(500).json({ error: 'Could not reset staff password.' });
   }
 });
 
