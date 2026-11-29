@@ -26,6 +26,12 @@ async function expirePendingOrders() {
        RETURNING order_number`
     );
     if (result.rowCount) {
+      await pool.query(
+        `INSERT INTO activity_logs (actor_name, actor_role, action, details)
+         SELECT 'System', 'system', 'order_auto_cancelled', jsonb_build_object('orderNumber', order_number)
+         FROM (SELECT order_number FROM orders WHERE status = 'cancelled'
+               AND updated_at >= NOW() - INTERVAL '20 seconds') recent`
+      ).catch(error => console.error('Auto-cancellation activity log failed:', error.message));
       console.log(`Automatically cancelled ${result.rowCount} order(s) after five minutes.`);
     }
   } catch (error) {
@@ -506,6 +512,7 @@ app.post('/api/cancel-order/:orderId', async (req, res) => {
     );
 
     if (!result.rowCount) return res.status(400).json({ error: 'Order cannot be cancelled' });
+    await recordActivity({ actorName: 'Customer', actorRole: 'customer', action: 'order_cancelled_by_customer', details: { orderId: Number(orderId), table: tableNumber } });
     res.json({ ok: true });
   } catch (error) {
     console.error('Cancel order error:', error);
