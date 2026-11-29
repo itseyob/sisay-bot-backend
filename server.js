@@ -26,12 +26,13 @@ async function expirePendingOrders() {
        RETURNING order_number`
     );
     if (result.rowCount) {
-      await pool.query(
-        `INSERT INTO activity_logs (actor_name, actor_role, action, details)
-         SELECT 'System', 'system', 'order_auto_cancelled', jsonb_build_object('orderNumber', order_number)
-         FROM (SELECT order_number FROM orders WHERE status = 'cancelled'
-               AND updated_at >= NOW() - INTERVAL '20 seconds') recent`
-      ).catch(error => console.error('Auto-cancellation activity log failed:', error.message));
+      for (const row of result.rows) {
+        await pool.query(
+          `INSERT INTO activity_logs (actor_name, actor_role, action, details)
+           VALUES ('System', 'system', 'order_auto_cancelled', $1::jsonb)`,
+          [JSON.stringify({ orderNumber: row.order_number })]
+        ).catch(error => console.error('Auto-cancellation activity log failed:', error.message));
+      }
       console.log(`Automatically cancelled ${result.rowCount} order(s) after five minutes.`);
     }
   } catch (error) {
