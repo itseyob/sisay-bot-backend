@@ -167,6 +167,17 @@ async function initializeDatabase() {
 
       ALTER TABLE staff_users ADD COLUMN IF NOT EXISTS permissions JSONB NOT NULL DEFAULT '[]'::jsonb;
       ALTER TABLE staff_users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0;
+
+      CREATE TABLE IF NOT EXISTS temporary_staff_permissions (
+        id BIGSERIAL PRIMARY KEY,
+        staff_id BIGINT NOT NULL REFERENCES staff_users(id) ON DELETE CASCADE,
+        permission TEXT NOT NULL,
+        granted_by TEXT NOT NULL DEFAULT 'Manager',
+        expires_at TIMESTAMPTZ NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        UNIQUE (staff_id, permission)
+      );
+      CREATE INDEX IF NOT EXISTS idx_temporary_staff_permissions_active ON temporary_staff_permissions(staff_id, expires_at);
       ALTER TABLE staff_users DROP CONSTRAINT IF EXISTS staff_users_role_check;
       UPDATE staff_users SET role = 'kitchen_staff' WHERE role = 'staff';
       ALTER TABLE staff_users ADD CONSTRAINT staff_users_role_check CHECK (role IN ('waiter', 'kitchen_staff', 'supervisor', 'staff'));
@@ -610,6 +621,11 @@ function normalizePermissions(role, permissions) {
   if (normalized.includes('update_orders') && !normalized.includes('view_orders')) normalized.push('view_orders');
   return normalized;
 }
+async function getEffectiveStaffPermissions(user) {
+  const base = normalizePermissions(user.role, user.permissions);
+  const result = await pool.query('SELECT permission FROM temporary_staff_permissions WHERE staff_id = $1 AND expires_at > NOW()', [user.id]);
+  return normalizePermissions(user.role, [...base, ...result.rows.map(row => row.permission)]);
+}
 async function recordActivity({ staffUser = null, actorName, actorRole, action, details = {} }) {
   try {
     await pool.query(
@@ -676,7 +692,7 @@ app.post('/api/staff/login', async (req, res) => {
     await recordActivity({ staffUser: user, action: 'staff_login' });
     res.json({
       ok: true, token: createStaffToken(user),
-      user: { id: user.id, username: user.username, displayName: user.display_name, role: user.role, permissions: normalizePermissions(user.role, user.permissions), mustChangePassword: user.must_change_password }
+      user: { id: user.id, username: user.username, displayName: user.display_name, role: user.role, permissions: await getEffectiveStaffPermissions(user), mustChangePassword: user.must_change_password }
     });
   } catch (error) {
     console.error('Staff login error:', error);
@@ -719,7 +735,7 @@ const adminAuth = async (req, res, next) => {
     if (Number(user.token_version) !== Number(token.ver || 0)) return res.status(401).json({ error: 'Your session has been revoked. Please sign in again.' });
     if (user.must_change_password) return res.status(403).json({ error: 'Change your temporary password before continuing.', mustChangePassword: true });
     if (!STAFF_ROLES.includes(user.role)) return res.status(403).json({ error: 'This account does not have staff access.' });
-    user.permissions = normalizePermissions(user.role, user.permissions);
+    user.permissions = await getEffectiveStaffPermissions(user);
     req.staffUser = user;
     next();
   } catch (error) {
@@ -1197,7 +1213,10 @@ app.post('/api/manager/refunds', managerAuth, async (req, res) => {
 app.get('/api/manager/staff', managerAuth, async (req, res) => {
   try {
     const result = await pool.query(
-      'SELECT id, username, display_name AS "displayName", role, permissions, active, created_at AS "createdAt" FROM staff_users ORDER BY created_at DESC'
+      `SELECT s.id, s.username, s.display_name AS "displayName", s.role, s.permissions, s.active, s.created_at AS "createdAt",
+        COALESCE((SELECT json_agg(json_build_object('permission', t.permission, 'expiresAt', t.expires_at) ORDER BY t.expires_at)
+          FROM temporary_staff_permissions t WHERE t.staff_id = s.id AND t.expires_at > NOW()), '[]'::json) AS "temporaryPermissions"
+       FROM staff_users s ORDER BY s.created_at DESC`
     );
     res.json({ staff: result.rows });
   } catch (error) {
@@ -1256,6 +1275,44 @@ app.patch('/api/manager/staff/:id', managerAuth, async (req, res) => {
     res.status(500).json({ error: 'Could not update staff account.' });
   }
 });
+app.post('/api/manager/staff/:id/temporary-permissions', managerAuth, async (req, res) => {
+  try {
+    const id = Number(req.params.id), permission = req.body.permission, durationHours = Number(req.body.durationHours);
+    const allowedDurations = [4, 8, 12, 24, 168];
+    if (!Number.isSafeInteger(id) || id < 1 || !STAFF_PERMISSION_KEYS.includes(permission) || !allowedDurations.includes(durationHours)) {
+      return res.status(400).json({ error: 'Choose a valid permission and duration.' });
+    }
+    const staff = await pool.query('SELECT id, username FROM staff_users WHERE id = $1 AND active = TRUE', [id]);
+    if (!staff.rowCount) return res.status(404).json({ error: 'Active staff account not found.' });
+    const result = await pool.query(
+      `INSERT INTO temporary_staff_permissions (staff_id, permission, granted_by, expires_at)
+       VALUES ($1, $2, 'Manager', NOW() + ($3::text || ' hours')::interval)
+       ON CONFLICT (staff_id, permission)
+       DO UPDATE SET granted_by = 'Manager', expires_at = EXCLUDED.expires_at, created_at = NOW()
+       RETURNING permission, expires_at AS "expiresAt"`,
+      [id, permission, durationHours]
+    );
+    await recordActivity({ action: 'temporary_staff_permission_granted', details: { staffId: id, username: staff.rows[0].username, permission, durationHours, expiresAt: result.rows[0].expiresAt } });
+    res.status(201).json({ ok: true, temporaryPermission: result.rows[0] });
+  } catch (error) {
+    console.error('Temporary staff permission error:', error);
+    res.status(500).json({ error: 'Could not grant temporary permission.' });
+  }
+});
+app.delete('/api/manager/staff/:id/temporary-permissions/:permission', managerAuth, async (req, res) => {
+  try {
+    const id = Number(req.params.id), permission = req.params.permission;
+    if (!Number.isSafeInteger(id) || id < 1 || !STAFF_PERMISSION_KEYS.includes(permission)) return res.status(400).json({ error: 'Invalid temporary permission.' });
+    const result = await pool.query('DELETE FROM temporary_staff_permissions WHERE staff_id = $1 AND permission = $2 RETURNING permission', [id, permission]);
+    if (!result.rowCount) return res.status(404).json({ error: 'Temporary permission not found.' });
+    await recordActivity({ action: 'temporary_staff_permission_revoked', details: { staffId: id, permission } });
+    res.json({ ok: true });
+  } catch (error) {
+    console.error('Temporary staff permission revocation error:', error);
+    res.status(500).json({ error: 'Could not revoke temporary permission.' });
+  }
+});
+
 app.post('/api/manager/staff/:id/reset-password', managerAuth, async (req, res) => {
   try {
     const id = Number(req.params.id);
