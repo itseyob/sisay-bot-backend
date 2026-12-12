@@ -161,7 +161,7 @@ input,select{max-width:100%;font:inherit}
 
     <label for="sessionInput" id="accessCodeLabel">Access code</label>
 
-    <input id="sessionInput" type="text" placeholder="Enter the code from staff" required autocomplete="off" style="padding:13px;border-radius:10px;border:1px solid var(--border2);background:var(--surface);color:var(--text);font-size:16px;text-transform:uppercase;">
+    <input id="sessionInput" type="text" maxlength="6" minlength="6" pattern="[A-Fa-f0-9]{6}" placeholder="Enter 6-character code" required autocomplete="off" style="padding:13px;border-radius:10px;border:1px solid var(--border2);background:var(--surface);color:var(--text);font-size:16px;text-transform:uppercase;">
 
     <p id="sessionError" role="alert" style="color:var(--terra);font-size:13px;"></p>
 
@@ -402,7 +402,7 @@ if (TABLE_ID) {
   tableSelect.value = String(TABLE_ID);
 }
 if (SESSION_TOKEN) {
-  sessionInput.value = SESSION_TOKEN;
+  sessionInput.value = SESSION_TOKEN.slice(0, 6);
 }
 
 // Validate the customer's table and access code.
