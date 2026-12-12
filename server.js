@@ -167,6 +167,15 @@ async function initializeDatabase() {
 
       ALTER TABLE staff_users ADD COLUMN IF NOT EXISTS permissions JSONB NOT NULL DEFAULT '[]'::jsonb;
       ALTER TABLE staff_users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE staff_users ADD COLUMN IF NOT EXISTS waiter_code TEXT;
+      UPDATE staff_users SET waiter_code = 'W' || LPAD(id::text, 2, '0')
+        WHERE role = 'waiter' AND waiter_code IS NULL;
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_staff_users_waiter_code_unique
+        ON staff_users(waiter_code) WHERE waiter_code IS NOT NULL;
+      ALTER TABLE table_sessions ADD COLUMN IF NOT EXISTS waiter_id BIGINT REFERENCES staff_users(id) ON DELETE SET NULL;
+      ALTER TABLE orders ADD COLUMN IF NOT EXISTS waiter_id BIGINT REFERENCES staff_users(id) ON DELETE SET NULL;
+      ALTER TABLE orders ADD COLUMN IF NOT EXISTS waiter_name_snapshot TEXT;
+      ALTER TABLE orders ADD COLUMN IF NOT EXISTS waiter_code_snapshot TEXT;
 
       CREATE TABLE IF NOT EXISTS temporary_staff_permissions (
         id BIGSERIAL PRIMARY KEY,
@@ -397,11 +406,11 @@ app.post('/api/place-order', async (req, res) => {
 
     // Confirm the table is still active in the database.
     const sessionResult = await client.query(
-      `SELECT 1 FROM table_sessions
-       WHERE table_number = $1
-         AND session_token = $2
-         AND active = TRUE
-       FOR UPDATE`,
+      `SELECT ts.waiter_id AS "waiterId", s.display_name AS "waiterName", s.waiter_code AS "waiterCode"
+       FROM table_sessions ts
+       LEFT JOIN staff_users s ON s.id = ts.waiter_id AND s.active = TRUE AND s.role = 'waiter'
+       WHERE ts.table_number = $1 AND ts.session_token = $2 AND ts.active = TRUE
+       FOR UPDATE OF ts`,
       [tableNumber, session]
     );
 
@@ -471,17 +480,20 @@ app.post('/api/place-order', async (req, res) => {
       });
     }
 
-    const orderNumber = `ORD-${Date.now()}-${require('crypto').randomBytes(3).toString('hex').toUpperCase()}`;
-
+    const assignedWaiter = sessionResult.rows[0];
     const orderResult = await client.query(
       `INSERT INTO orders
-         (order_number, order_token, table_number, session_token, total, status)
-       VALUES ($1, $2, $3, $4, $5, 'pending')
+         (order_number, order_token, table_number, session_token, total, status,
+          waiter_id, waiter_name_snapshot, waiter_code_snapshot)
+       VALUES ($1, $2, $3, $4, $5, 'pending', $6, $7, $8)
        RETURNING id, created_at, updated_at`,
-      [orderNumber, orderToken, tableNumber, session, total]
+      [`TMP-${orderToken}`, orderToken, tableNumber, session, total,
+       assignedWaiter.waiterId || null, assignedWaiter.waiterName || null, assignedWaiter.waiterCode || null]
     );
 
     const orderId = orderResult.rows[0].id;
+    const orderNumber = `ORD-${String(orderId).padStart(4, '0')}-T${String(tableNumber).padStart(2, '0')}-${assignedWaiter.waiterCode || 'W00'}`;
+    await client.query('UPDATE orders SET order_number = $1 WHERE id = $2', [orderNumber, orderId]);
 
     for (const item of verifiedItems) {
       await client.query(
@@ -1011,10 +1023,17 @@ app.patch('/api/manager/menu/:id/availability', managerAuth, async (req, res) =>
 
 app.get('/api/manager/tables', managerAuth, async (req, res) => {
   try {
-    const result = await pool.query('SELECT table_number, session_token, active FROM table_sessions');
+    const result = await pool.query(
+      `SELECT ts.table_number, ts.session_token, ts.active, ts.waiter_id AS "waiterId",
+              s.display_name AS "waiterName", s.waiter_code AS "waiterCode"
+       FROM table_sessions ts LEFT JOIN staff_users s ON s.id = ts.waiter_id`
+    );
     const tables = {};
-    for (let i = 1; i <= 20; i++) tables[i] = { active: false };
-    for (const row of result.rows) tables[row.table_number] = row.active ? { active: true, session: row.session_token } : { active: false };
+    for (let i = 1; i <= 20; i++) tables[i] = { active: false, waiterId: null, waiterName: null, waiterCode: null };
+    for (const row of result.rows) tables[row.table_number] = {
+      active: row.active, session: row.active ? row.session_token : null,
+      waiterId: row.waiterId, waiterName: row.waiterName, waiterCode: row.waiterCode
+    };
     res.json({ tables });
   } catch (error) {
     console.error('Manager tables error:', error);
@@ -1034,6 +1053,21 @@ app.post('/api/manager/tables/:table/activate', managerAuth, async (req, res) =>
     res.status(500).json({ error: 'Could not activate table.' });
   }
 });
+app.patch('/api/manager/tables/:table/assignment', managerAuth, async (req, res) => {
+  try {
+    const table = Number(req.params.table), waiterId = Number(req.body.waiterId);
+    if (!isValidTable(table) || !Number.isSafeInteger(waiterId) || waiterId < 1) return res.status(400).json({ error: 'Choose a valid table and waiter.' });
+    const waiter = await pool.query("SELECT id, display_name, waiter_code FROM staff_users WHERE id = $1 AND role = 'waiter' AND active = TRUE", [waiterId]);
+    if (!waiter.rowCount || !waiter.rows[0].waiter_code) return res.status(400).json({ error: 'Choose an active waiter with an assigned code.' });
+    const assigned = await pool.query('UPDATE table_sessions SET waiter_id = $1, updated_at = NOW() WHERE table_number = $2 RETURNING table_number', [waiterId, table]);
+    if (!assigned.rowCount) return res.status(404).json({ error: 'Activate this table before assigning a waiter.' });
+    await recordActivity({ action: 'table_waiter_assigned', details: { table, waiterId, waiterName: waiter.rows[0].display_name, waiterCode: waiter.rows[0].waiter_code } });
+    res.json({ ok: true });
+  } catch (error) {
+    console.error('Table waiter assignment error:', error);
+    res.status(500).json({ error: 'Could not assign waiter to table.' });
+  }
+});
 app.post('/api/manager/tables/:table/deactivate', managerAuth, async (req, res) => {
   try {
     const table = Number(req.params.table);
@@ -1049,6 +1083,7 @@ app.post('/api/manager/tables/:table/deactivate', managerAuth, async (req, res) 
 app.get('/api/manager/operations-orders', managerAuth, async (req, res) => {
   try {
     const result = await pool.query(`SELECT o.id, o.order_number AS "orderNumber", o.table_number AS "table", o.total, o.status, o.created_at AS "createdAt",
+      o.waiter_name_snapshot AS "waiterName", o.waiter_code_snapshot AS "waiterCode",
       COALESCE(json_agg(json_build_object('id', oi.menu_item_id, 'name', oi.item_name, 'qty', oi.quantity, 'kg', oi.kg, 'price', CASE WHEN oi.kg IS NOT NULL THEN oi.unit_price * oi.kg ELSE oi.unit_price END)) FILTER (WHERE oi.id IS NOT NULL), '[]'::json) AS items
       FROM orders o LEFT JOIN order_items oi ON oi.order_id = o.id
       WHERE o.status NOT IN ('cancelled', 'served', 'rejected') GROUP BY o.id ORDER BY o.created_at ASC LIMIT 100`);
@@ -1213,7 +1248,7 @@ app.post('/api/manager/refunds', managerAuth, async (req, res) => {
 app.get('/api/manager/staff', managerAuth, async (req, res) => {
   try {
     const result = await pool.query(
-      `SELECT s.id, s.username, s.display_name AS "displayName", s.role, s.permissions, s.active, s.created_at AS "createdAt",
+      `SELECT s.id, s.username, s.display_name AS "displayName", s.role, s.waiter_code AS "waiterCode", s.permissions, s.active, s.created_at AS "createdAt",
         COALESCE((SELECT json_agg(json_build_object('permission', t.permission, 'expiresAt', t.expires_at) ORDER BY t.expires_at)
           FROM temporary_staff_permissions t WHERE t.staff_id = s.id AND t.expires_at > NOW()), '[]'::json) AS "temporaryPermissions"
        FROM staff_users s ORDER BY s.created_at DESC`
