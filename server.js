@@ -1136,11 +1136,12 @@ app.patch('/api/manager/menu/:id', managerAuth, async (req, res) => {
     const cleanName = typeof req.body.name === 'string' ? req.body.name.trim() : '';
     const price = Number(req.body.price);
     const category = req.body.category;
+    const byWeight = req.body.byWeight;
     const allowedCategories = ['breakfast', 'specials', 'mains', 'veg', 'bev'];
-    if (!cleanName || cleanName.length > 100 || !Number.isFinite(price) || price <= 0 || price > 100000000 || !allowedCategories.includes(category)) return res.status(400).json({ error: 'Enter a valid menu name, price and category.' });
-    const result = await pool.query('UPDATE menu_items SET name = $1, price = $2, category = $3 WHERE id = $4 RETURNING id', [cleanName, price, category, req.params.id]);
+    if (!cleanName || cleanName.length > 100 || !Number.isFinite(price) || price <= 0 || price > 100000000 || !allowedCategories.includes(category) || typeof byWeight !== 'boolean') return res.status(400).json({ error: 'Enter a valid menu name, price, category and price type.' });
+    const result = await pool.query('UPDATE menu_items SET name = $1, price = $2, category = $3, by_weight = $4 WHERE id = $5 RETURNING id', [cleanName, price, category, byWeight, req.params.id]);
     if (!result.rowCount) return res.status(404).json({ error: 'Menu item not found.' });
-    await recordActivity({ action: 'menu_item_edited', details: { menuItemId: req.params.id, name: cleanName, price, category } });
+    await recordActivity({ action: 'menu_item_edited', details: { menuItemId: req.params.id, name: cleanName, price, category, byWeight } });
     res.json({ ok: true });
   } catch (error) {
     console.error('Manager menu update error:', error);
