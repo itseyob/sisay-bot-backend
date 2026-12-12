@@ -117,7 +117,7 @@ async function loadReports(){
 }
 async function loadActivity(){try{const d=await api('/api/manager/activity');$('activityRows').innerHTML=(d.activities||[]).map(x=>'<tr><td>'+new Date(x.createdAt).toLocaleString()+'</td><td>'+esc(x.actorName)+'</td><td>'+esc(x.actorRole)+'</td><td>'+esc(x.action.replaceAll('_',' '))+'</td><td>'+esc(JSON.stringify(x.details||{}))+'</td></tr>').join('')||'<tr><td colspan="5">No activity recorded yet.</td></tr>'}catch(e){notify(e.message,true)}}
 $('refreshActivity').addEventListener('click',loadActivity);
-$('refreshReports').addEventListener('click',loadReports);$('reportRange').addEventListener('change',loadReports);
+$('refreshReports').addEventListener('click',loadReports);
 async function loadRefunds(){
  try{
   const [r,o]=await Promise.all([api('/api/manager/refunds'),api('/api/manager/orders')]);
