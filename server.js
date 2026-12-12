@@ -1265,7 +1265,22 @@ app.get('/api/manager/analytics', managerAuth, async (req, res) => {
            AND al.action = 'order_status_changed'
            AND al.created_at >= $1::timestamptz
            AND al.created_at < $2::timestamptz
-           AND al.details->>'orderId' ~ '^[0-9]+
+           AND al.details->>'orderId' ~ '^[0-9]+$'
+       )
+       SELECT COALESCE(s.display_name, h.actor_name, 'Unknown') AS name,
+              COUNT(*)::int AS orders,
+              COUNT(*) FILTER (WHERE o.status = 'served')::int AS completed,
+              COALESCE(SUM(o.total) FILTER (
+                WHERE o.status NOT IN ('cancelled','rejected')
+                  AND o.handled_by_staff_id = h.actor_staff_id
+              ), 0)::numeric AS sales
+       FROM handled_orders h
+       JOIN orders o ON o.id::text = h.order_id
+       LEFT JOIN staff_users s ON s.id = h.actor_staff_id
+       GROUP BY h.actor_staff_id, COALESCE(s.display_name, h.actor_name, 'Unknown')
+       ORDER BY orders DESC, name ASC
+       LIMIT 100`, params
+    );
     res.json({ from, to, ...summary.rows[0], revenue: Number(summary.rows[0].revenue),
       avgFulfillmentSeconds: Math.round(Number(summary.rows[0].avgFulfillmentSeconds)),
       topItems: top.rows, peakHours: peak.rows,
