@@ -107,7 +107,7 @@ function esc(v){return String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;',
 $('search').addEventListener('input',render);$('filters').addEventListener('click',e=>{const b=e.target.closest('[data-category]');if(!b)return;activeCategory=b.dataset.category;document.querySelectorAll('.filter').forEach(x=>x.classList.toggle('active',x===b));render()});
 async function loadReports(){
  try{
-  const from=$('reportFrom').value;const to=$('reportTo').value;const d=await api('/api/manager/analytics?from='+encodeURIComponent(from)+'&to='+encodeURIComponent(to));
+  const today=new Date();const to=$('reportTo').value||today.toISOString().slice(0,10);const from=$('reportFrom').value||new Date(today.getTime()-29*86400000).toISOString().slice(0,10);$('reportFrom').value=from;$('reportTo').value=to;$('reportFrom').max=today.toISOString().slice(0,10);$('reportTo').max=today.toISOString().slice(0,10);const d=await api('/api/manager/analytics?from='+encodeURIComponent(from)+'&to='+encodeURIComponent(to));
   $('reportOrders').textContent=d.todayOrders;$('reportRevenue').textContent=Number(d.revenue).toLocaleString();$('reportCancelled').textContent=d.cancellations;$('reportServed').textContent=d.fulfilled;
   $('reportTop').textContent=(d.topItems||[]).map(x=>x.name+' ('+x.quantity+')').join(' · ')||'No sales yet';
   $('reportPeak').textContent=(d.peakHours||[]).map(x=>String(x.hour).padStart(2,'0')+':00 ('+x.orders+' orders)').join(' · ')||'No peak hours yet';
