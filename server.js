@@ -8,6 +8,74 @@ const { promisify } = require('util');
 const scrypt = promisify(crypto.scrypt);
 
 const app = express();
+app.set('trust proxy', 1);
+
+const loginFailures = new Map();
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const LOGIN_MAX_FAILURES = 5;
+function loginAttemptKey(req, scope) { return scope + ':' + (req.ip || req.socket.remoteAddress || 'unknown'); }
+function isLoginBlocked(req, scope) {
+  const key = loginAttemptKey(req, scope);
+  const record = loginFailures.get(key);
+  if (!record) return false;
+  if (Date.now() - record.startedAt >= LOGIN_WINDOW_MS) { loginFailures.delete(key); return false; }
+  return record.count >= LOGIN_MAX_FAILURES;
+}
+function recordFailedLogin(req, scope) {
+  const key = loginAttemptKey(req, scope), now = Date.now(), record = loginFailures.get(key);
+  if (!record || now - record.startedAt >= LOGIN_WINDOW_MS) loginFailures.set(key, { startedAt: now, count: 1 });
+  else record.count += 1;
+}
+function clearFailedLogins(req, scope) { loginFailures.delete(loginAttemptKey(req, scope)); }
+setInterval(() => {
+  const now = Date.now();
+  for (const [key, value] of loginFailures) if (now - value.startedAt >= LOGIN_WINDOW_MS) loginFailures.delete(key);
+}, 5 * 60 * 1000).unref?.();
+
+const allowedOrigins = new Set((process.env.ALLOWED_ORIGINS || 'https://sisay-bot-backend-test.onrender.com').split(',').map(value => value.trim()).filter(Boolean));
+const corsOptions = {
+  origin(origin, callback) { if (!origin || allowedOrigins.has(origin)) return callback(null, true); return callback(null, false); },
+  methods: ['GET', 'POST', 'PATCH', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
+  optionsSuccessStatus: 204
+};
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  if (req.secure || req.headers['x-forwarded-proto'] === 'https') res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  next();
+});
+app.use('/api', (req, res, next) => { res.setHeader('Cache-Control', 'no-store'); next(); });
+app.use(cors(corsOptions));
+app.use(express.json({ limit: '32kb' }));
+
+const managerSessions = new Map();
+const MANAGER_SESSION_TTL_MS = 2 * 60 * 60 * 1000;
+function managerTokenKey(token) { return crypto.createHash('sha256').update(token).digest('hex'); }
+function createManagerSession() {
+  const token = crypto.randomBytes(32).toString('base64url');
+  managerSessions.set(managerTokenKey(token), Date.now() + MANAGER_SESSION_TTL_MS);
+  return token;
+}
+function managerAuth(req, res, next) {
+  const authorization = req.headers.authorization || '';
+  const token = authorization.replace(/^Bearer\s+/i, '');
+  if (!token || token === authorization) return res.status(401).json({ error: 'Please sign in again.' });
+  const key = managerTokenKey(token), expiresAt = managerSessions.get(key);
+  if (!expiresAt || expiresAt <= Date.now()) {
+    managerSessions.delete(key);
+    return res.status(401).json({ error: 'Your manager session has expired. Please sign in again.' });
+  }
+  req.managerSessionKey = key;
+  next();
+}
+setInterval(() => {
+  const now = Date.now();
+  for (const [key, expiresAt] of managerSessions) if (expiresAt <= now) managerSessions.delete(key);
+}, 10 * 60 * 1000).unref?.();
+
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
   ssl: {
@@ -98,6 +166,7 @@ async function initializeDatabase() {
       );
 
       ALTER TABLE staff_users ADD COLUMN IF NOT EXISTS permissions JSONB NOT NULL DEFAULT '[]'::jsonb;
+      ALTER TABLE staff_users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0;
       ALTER TABLE staff_users DROP CONSTRAINT IF EXISTS staff_users_role_check;
       UPDATE staff_users SET role = 'kitchen_staff' WHERE role = 'staff';
       ALTER TABLE staff_users ADD CONSTRAINT staff_users_role_check CHECK (role IN ('waiter', 'kitchen_staff', 'supervisor', 'staff'));
@@ -223,8 +292,8 @@ let rateLimit = {};
 const processedOrderTokens = new Map();
 
 function isValidTable(table) {
-  const t = parseInt(table);
-  return t >= 1 && t <= 20;
+  const value = Number(table);
+  return Number.isInteger(value) && value >= 1 && value <= 20;
 }
 
 function checkRateLimit(table) {
@@ -568,7 +637,8 @@ async function verifyStaffPassword(password, stored) {
 }
 function createStaffToken(user) {
   const payload = Buffer.from(JSON.stringify({
-    id: user.id, username: user.username, exp: Math.floor(Date.now() / 1000) + 12 * 60 * 60
+    id: user.id, username: user.username, ver: Number(user.token_version || 0),
+    exp: Math.floor(Date.now() / 1000) + 12 * 60 * 60
   })).toString('base64url');
   const signature = crypto.createHmac('sha256', STAFF_SESSION_SECRET).update(payload).digest('base64url');
   return payload + '.' + signature;
@@ -590,17 +660,20 @@ function verifyStaffToken(token) {
 app.post('/api/staff/login', async (req, res) => {
   try {
     if (!STAFF_SESSION_SECRET) return res.status(503).json({ error: 'Staff login is not configured on this server.' });
+    if (isLoginBlocked(req, 'staff')) return res.status(429).json({ error: 'Too many sign-in attempts. Please wait 15 minutes before trying again.' });
     const username = typeof req.body.username === 'string' ? req.body.username.trim().toLowerCase() : '';
     const password = typeof req.body.password === 'string' ? req.body.password : '';
     if (!username || !password || username.length > 50) return res.status(400).json({ error: 'Enter your username and password.' });
     const result = await pool.query(
-      'SELECT id, username, display_name, password_hash, role, permissions, active, must_change_password FROM staff_users WHERE username = $1',
+      'SELECT id, username, display_name, password_hash, role, permissions, active, must_change_password, token_version FROM staff_users WHERE username = $1',
       [username]
     );
     const user = result.rows[0];
     if (!user || !user.active || !(await verifyStaffPassword(password, user.password_hash))) {
+      recordFailedLogin(req, 'staff');
       return res.status(401).json({ error: 'Incorrect username or password.' });
     }
+    clearFailedLogins(req, 'staff');
     await recordActivity({ staffUser: user, action: 'staff_login' });
     res.json({
       ok: true, token: createStaffToken(user),
@@ -619,12 +692,12 @@ app.post('/api/staff/change-password', async (req, res) => {
     if (password.length < 10 || password.length > 200) return res.status(400).json({ error: 'Use a password with at least 10 characters.' });
     const passwordHash = await hashStaffPassword(password);
     const result = await pool.query(
-      'UPDATE staff_users SET password_hash = $1, must_change_password = FALSE, updated_at = NOW() WHERE id = $2 AND active = TRUE RETURNING id',
+      'UPDATE staff_users SET password_hash = $1, must_change_password = FALSE, token_version = token_version + 1, updated_at = NOW() WHERE id = $2 AND active = TRUE RETURNING token_version',
       [passwordHash, token.id]
     );
     if (!result.rowCount) return res.status(401).json({ error: 'Staff account is inactive.' });
     await recordActivity({ actorName: token.username, actorRole: 'staff', action: 'staff_password_changed', details: { staffId: token.id } });
-    res.json({ ok: true });
+    res.json({ ok: true, token: createStaffToken({ id: token.id, username: token.username, token_version: result.rows[0].token_version }) });
   } catch (error) {
     console.error('Staff password change error:', error);
     res.status(500).json({ error: 'Could not change password.' });
@@ -639,11 +712,12 @@ const adminAuth = async (req, res, next) => {
     const token = verifyStaffToken((req.headers.authorization || '').replace(/^Bearer\s+/i, ''));
     if (!token) return res.status(401).json({ error: 'Please sign in again.' });
     const result = await pool.query(
-      'SELECT id, username, display_name, role, permissions, active, must_change_password FROM staff_users WHERE id = $1',
+      'SELECT id, username, display_name, role, permissions, active, must_change_password, token_version FROM staff_users WHERE id = $1',
       [token.id]
     );
     const user = result.rows[0];
     if (!user || !user.active) return res.status(401).json({ error: 'This staff account is inactive.' });
+    if (Number(user.token_version) !== Number(token.ver || 0)) return res.status(401).json({ error: 'Your session has been revoked. Please sign in again.' });
     if (user.must_change_password) return res.status(403).json({ error: 'Change your temporary password before continuing.', mustChangePassword: true });
     if (!STAFF_ROLES.includes(user.role)) return res.status(403).json({ error: 'This account does not have staff access.' });
     user.permissions = normalizePermissions(user.role, user.permissions);
@@ -864,14 +938,23 @@ app.get('/api/admin/analytics', adminAuth, requireStaffPermission('view_basic_an
 // ========== MANAGER ENDPOINTS ==========
 // Configure MANAGER_PASSWORD privately in the Test Render environment.
 const MANAGER_PASSWORD = process.env.MANAGER_PASSWORD;
-const managerAuth = (req, res, next) => {
-  if (!MANAGER_PASSWORD) return res.status(503).json({ error: 'Manager login is not configured on this server.' });
-  if (req.headers['x-manager-password'] !== MANAGER_PASSWORD) return res.status(401).json({ error: 'Unauthorized' });
-  next();
-};
+function safeSecretEquals(provided, expected) {
+  if (typeof provided !== 'string' || typeof expected !== 'string') return false;
+  const providedBuffer = Buffer.from(provided), expectedBuffer = Buffer.from(expected);
+  return providedBuffer.length === expectedBuffer.length && crypto.timingSafeEqual(providedBuffer, expectedBuffer);
+}
 app.post('/api/manager/login', (req, res) => {
   if (!MANAGER_PASSWORD) return res.status(503).json({ error: 'Manager login is not configured on this server.' });
-  if (typeof req.body.password !== 'string' || req.body.password !== MANAGER_PASSWORD) return res.status(401).json({ error: 'Incorrect manager password.' });
+  if (isLoginBlocked(req, 'manager')) return res.status(429).json({ error: 'Too many sign-in attempts. Please wait 15 minutes before trying again.' });
+  if (!safeSecretEquals(req.body.password, MANAGER_PASSWORD)) {
+    recordFailedLogin(req, 'manager');
+    return res.status(401).json({ error: 'Incorrect manager password.' });
+  }
+  clearFailedLogins(req, 'manager');
+  res.json({ ok: true, token: createManagerSession(), expiresInSeconds: MANAGER_SESSION_TTL_MS / 1000 });
+});
+app.post('/api/manager/logout', managerAuth, (req, res) => {
+  managerSessions.delete(req.managerSessionKey);
   res.json({ ok: true });
 });
 
@@ -1092,9 +1175,9 @@ app.post('/api/manager/refunds', managerAuth, async (req, res) => {
     const orderId = Number(req.body.orderId);
     const amount = Number(req.body.amount);
     const reason = typeof req.body.reason === 'string' ? req.body.reason.trim() : '';
-    const recordedBy = typeof req.body.recordedBy === 'string' ? req.body.recordedBy.trim() : 'Manager';
-    if (!Number.isSafeInteger(orderId) || orderId < 1 || !Number.isFinite(amount) || amount <= 0 || amount > 100000000 || !reason || reason.length > 300 || !recordedBy || recordedBy.length > 100) {
-      return res.status(400).json({ error: 'Enter a valid order ID, refund amount, reason and staff name.' });
+    const recordedBy = 'Manager';
+    if (!Number.isSafeInteger(orderId) || orderId < 1 || !Number.isFinite(amount) || amount <= 0 || amount > 100000000 || !reason || reason.length > 300) {
+      return res.status(400).json({ error: 'Enter a valid order ID, refund amount and reason.' });
     }
     const order = await pool.query('SELECT id, total FROM orders WHERE id = $1', [orderId]);
     if (!order.rowCount) return res.status(404).json({ error: 'Order not found.' });
@@ -1164,7 +1247,7 @@ app.patch('/api/manager/staff/:id', managerAuth, async (req, res) => {
       return res.status(400).json({ error: 'Invalid staff account changes.' });
     }
     const result = await pool.query(
-      'UPDATE staff_users SET display_name = COALESCE($1, display_name), role = COALESCE($2, role), active = COALESCE($3, active), permissions = COALESCE($4::jsonb, permissions), updated_at = NOW() WHERE id = $5 RETURNING id',
+      'UPDATE staff_users SET display_name = COALESCE($1, display_name), role = COALESCE($2, role), active = COALESCE($3, active), permissions = COALESCE($4::jsonb, permissions), token_version = CASE WHEN $3 = FALSE THEN token_version + 1 ELSE token_version END, updated_at = NOW() WHERE id = $5 RETURNING id',
       [displayName === undefined ? null : displayName.trim(), role === undefined ? null : role, active === undefined ? null : active, permissions === undefined ? null : JSON.stringify(permissions), id]
     );
     if (!result.rowCount) return res.status(404).json({ error: 'Staff account not found.' });
@@ -1182,7 +1265,7 @@ app.post('/api/manager/staff/:id/reset-password', managerAuth, async (req, res) 
     const temporaryPassword = crypto.randomBytes(9).toString('base64url');
     const passwordHash = await hashStaffPassword(temporaryPassword);
     const result = await pool.query(
-      'UPDATE staff_users SET password_hash = $1, must_change_password = TRUE, updated_at = NOW() WHERE id = $2 RETURNING id',
+      'UPDATE staff_users SET password_hash = $1, must_change_password = TRUE, token_version = token_version + 1, updated_at = NOW() WHERE id = $2 RETURNING id',
       [passwordHash, id]
     );
     if (!result.rowCount) return res.status(404).json({ error: 'Staff account not found.' });
