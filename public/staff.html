@@ -151,15 +151,15 @@ hr{border-color:var(--border2)}.menu-row{border-top:1px solid var(--border)}
         </div>
         <section class="staff-welcome staff-view" data-view="overview"><div><h2 id="staffWelcome">Welcome to your workspace</h2><p class="shift-note">Your work matters. Thank you for being part of the team.</p></div><span class="shift-note"><i class="ti ti-refresh"></i> Live updates</span></section>
         <div class="staff-section-grid staff-view" data-view="overview">
-            <div class="table-card" id="tablesPanel" data-view="tables"><h3><i class="ti ti-armchair"></i> Tables</h3><div id="tablesGrid" class="grid"></div></div>
-            <div class="table-card" id="ordersPanel" data-view="orders"><h3><i class="ti ti-receipt"></i> Live Orders</h3><div id="ordersList"></div></div>
+            <div class="table-card" id="tablesPanel" class="staff-view" data-view="tables"><h3><i class="ti ti-armchair"></i> Tables</h3><div id="tablesGrid" class="grid"></div></div>
+            <div class="table-card" id="ordersPanel" class="staff-view" data-view="orders"><h3><i class="ti ti-receipt"></i> Live Orders</h3><div id="ordersList"></div></div>
         </div>
         <div class="table-card staff-view" data-view="menu" id="menuPanel" style="margin-top:18px">
             <h3><i class="ti ti-tools-kitchen-2"></i> Menu Availability</h3>
             <p class="staff-menu-note">All team members are equally valued. Menu editing and pricing are managed by the manager; availability controls appear only when your role has permission.</p>
             <div id="menuList"></div>
         </div>
-        <section class="table-card staff-view" data-view="performance" id="performancePanel"><h3>My Performance / የእኔ አፈጻጸም</h3><label>Period / ጊዜ <select id="performanceDays"><option value="7">7 days</option><option value="10" selected>10 days</option><option value="30">30 days</option><option value="35">35 days</option></select></label><div id="performanceStats" class="performance-grid"></div><div id="teamPerformance" hidden></div></section></div></div><script>
+        <section class="table-card staff-view" data-view="performance" id="performancePanel"><h3>My Performance (last 10 days) / የእኔ አፈጻጸም (የመጨረሻ 10 ቀናት)</h3><label>Period / ጊዜ <select id="performanceDays"><option value="7">7 days</option><option value="10" selected>10 days</option><option value="30">30 days</option><option value="35">35 days</option></select></label><div id="performanceStats" class="performance-grid"></div><div id="teamPerformance" hidden></div></section></div></div><script>
     let staffToken = '';
     let refreshTimer = null;
     let currentStaffUser = null;
@@ -220,6 +220,7 @@ hr{border-color:var(--border2)}.menu-row{border-top:1px solid var(--border)}
         document.getElementById('staffRoleLabel').textContent = roleLabel;
         document.getElementById('staffWelcome').textContent = 'Welcome, ' + displayName;
         document.getElementById('staffAvatar').textContent = displayName.trim().charAt(0).toUpperCase() || 'S';
+        if(user.role!=='supervisor'){[...document.getElementById('performanceDays').options].forEach(o=>{if(Number(o.value)>10)o.hidden=true;});}
         showStaffSection('overview');loadAll();
         refreshTimer = setInterval(loadAll, 15000);
     }
