@@ -1213,42 +1213,28 @@ app.get('/api/staff/performance', adminAuth, async (req, res) => {
 
 app.get('/api/manager/analytics', managerAuth, async (req, res) => {
   try {
-    const range = ['today', 'week', 'month'].includes(req.query.range) ? req.query.range : 'today';
-    const interval = range === 'week' ? '7 days' : range === 'month' ? '30 days' : '1 day';
+    const validDate = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value + 'T00:00:00Z'));
+    const today = new Date().toISOString().slice(0,10);
+    const from = validDate(req.query.from) ? req.query.from : new Date(Date.now() - 29 * 86400000).toISOString().slice(0,10);
+    const to = validDate(req.query.to) ? req.query.to : today;
+    if (from > to || to > today) return res.status(400).json({ error: 'Choose a valid date range ending today or earlier.' });
+    const fromTs = from + 'T00:00:00Z';
+    const toTs = new Date(Date.parse(to + 'T00:00:00Z') + 86400000).toISOString();
+    const params = [fromTs, toTs];
     const summary = await pool.query(
-      `SELECT COUNT(*) FILTER (WHERE status <> 'cancelled')::int AS "todayOrders",
-              COALESCE(SUM(total) FILTER (WHERE status NOT IN ('cancelled', 'rejected')), 0)::numeric AS revenue,
-              COUNT(*) FILTER (WHERE status = 'cancelled')::int AS cancellations,
-              COUNT(*) FILTER (WHERE status = 'served')::int AS fulfilled,
-              COALESCE(AVG(EXTRACT(EPOCH FROM (updated_at - created_at))) FILTER (WHERE status = 'served'), 0)::numeric AS "avgFulfillmentSeconds"
-       FROM orders WHERE created_at >= date_trunc('day', NOW()) - ($1::interval - INTERVAL '1 day')`,
-      [interval]
+      'SELECT COUNT(*) FILTER (WHERE status <> \'cancelled\')::int AS "todayOrders", COALESCE(SUM(total) FILTER (WHERE status NOT IN (\'cancelled\', \'rejected\')), 0)::numeric AS revenue, COUNT(*) FILTER (WHERE status = \'cancelled\')::int AS cancellations, COUNT(*) FILTER (WHERE status = \'served\')::int AS fulfilled, COALESCE(AVG(EXTRACT(EPOCH FROM (updated_at - created_at))) FILTER (WHERE status = \'served\'), 0)::numeric AS "avgFulfillmentSeconds" FROM orders WHERE created_at >= $1::timestamptz AND created_at < $2::timestamptz',
+      params
     );
     const top = await pool.query(
-      `SELECT oi.item_name AS name, SUM(oi.quantity)::int AS quantity
-       FROM order_items oi JOIN orders o ON o.id = oi.order_id
-       WHERE o.created_at >= date_trunc('day', NOW()) - ($1::interval - INTERVAL '1 day')
-         AND o.status NOT IN ('cancelled', 'rejected')
-       GROUP BY oi.item_name ORDER BY quantity DESC LIMIT 5`,
-      [interval]
+      'SELECT oi.item_name AS name, SUM(oi.quantity)::int AS quantity FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE o.created_at >= $1::timestamptz AND o.created_at < $2::timestamptz AND o.status NOT IN (\'cancelled\', \'rejected\') GROUP BY oi.item_name ORDER BY quantity DESC LIMIT 5', params
     );
     const peak = await pool.query(
-      `SELECT EXTRACT(HOUR FROM created_at)::int AS hour, COUNT(*)::int AS orders
-       FROM orders
-       WHERE created_at >= date_trunc('day', NOW()) - ($1::interval - INTERVAL '1 day')
-       GROUP BY EXTRACT(HOUR FROM created_at) ORDER BY orders DESC LIMIT 3`,
-      [interval]
+      'SELECT EXTRACT(HOUR FROM created_at)::int AS hour, COUNT(*)::int AS orders FROM orders WHERE created_at >= $1::timestamptz AND created_at < $2::timestamptz GROUP BY EXTRACT(HOUR FROM created_at) ORDER BY orders DESC LIMIT 3', params
     );
     const byStaff = await pool.query(
-      `SELECT COALESCE(handled_by_staff_name, 'Not assigned') AS name,
-              COUNT(*)::int AS orders,
-              COALESCE(SUM(total) FILTER (WHERE status NOT IN ('cancelled','rejected')),0)::numeric AS sales
-       FROM orders
-       WHERE created_at >= date_trunc('day', NOW()) - ($1::interval - INTERVAL '1 day')
-       GROUP BY handled_by_staff_name ORDER BY orders DESC LIMIT 10`,
-      [interval]
+      'SELECT COALESCE(handled_by_staff_name, \'Not assigned\') AS name, COUNT(*)::int AS orders, COALESCE(SUM(total) FILTER (WHERE status NOT IN (\'cancelled\',\'rejected\')),0)::numeric AS sales FROM orders WHERE created_at >= $1::timestamptz AND created_at < $2::timestamptz GROUP BY handled_by_staff_name ORDER BY orders DESC LIMIT 100', params
     );
-    res.json({ range, ...summary.rows[0], revenue: Number(summary.rows[0].revenue),
+    res.json({ from, to, ...summary.rows[0], revenue: Number(summary.rows[0].revenue),
       avgFulfillmentSeconds: Math.round(Number(summary.rows[0].avgFulfillmentSeconds)),
       topItems: top.rows, peakHours: peak.rows,
       staffPerformance: byStaff.rows.map(row => ({...row, sales:Number(row.sales)})) });
