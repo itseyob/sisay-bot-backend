@@ -492,7 +492,11 @@ app.post('/api/place-order', async (req, res) => {
     );
 
     const orderId = orderResult.rows[0].id;
-    const orderNumber = `ORD-${String(orderId).padStart(4, '0')}-T${String(tableNumber).padStart(2, '0')}-${assignedWaiter.waiterCode || 'W00'}`;
+    if (!assignedWaiter.waiterId || !assignedWaiter.waiterCode) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: 'This table has no active assigned waiter. Please ask the manager for assistance.' });
+    }
+    const orderNumber = `ORD-${String(orderId).padStart(4, '0')}-T${String(tableNumber).padStart(2, '0')}-${assignedWaiter.waiterCode}`;
     await client.query('UPDATE orders SET order_number = $1 WHERE id = $2', [orderNumber, orderId]);
 
     for (const item of verifiedItems) {
@@ -1034,7 +1038,8 @@ app.get('/api/manager/tables', managerAuth, async (req, res) => {
       active: row.active, session: row.active ? row.session_token : null,
       waiterId: row.waiterId, waiterName: row.waiterName, waiterCode: row.waiterCode
     };
-    res.json({ tables });
+    const waitersResult = await pool.query("SELECT id, display_name AS name, waiter_code AS code FROM staff_users WHERE role = 'waiter' AND active = TRUE AND waiter_code IS NOT NULL ORDER BY display_name");
+    res.json({ tables, waiters: waitersResult.rows });
   } catch (error) {
     console.error('Manager tables error:', error);
     res.status(500).json({ error: 'Could not load tables.' });
@@ -1276,12 +1281,37 @@ app.post('/api/manager/staff', managerAuth, async (req, res) => {
       'INSERT INTO staff_users (username, display_name, password_hash, role, permissions, must_change_password) VALUES ($1, $2, $3, $4, $5::jsonb, TRUE) RETURNING id, username, display_name AS "displayName", role, permissions, active',
       [username, displayName, passwordHash, role, JSON.stringify(permissions)]
     );
+    if (role === 'waiter') {
+      const waiterCode = `W${String(result.rows[0].id).padStart(2, '0')}`;
+      await pool.query('UPDATE staff_users SET waiter_code = $1 WHERE id = $2', [waiterCode, result.rows[0].id]);
+      result.rows[0].waiterCode = waiterCode;
+    }
     await recordActivity({ action: 'staff_account_created', details: { staffId: result.rows[0].id, username, role, permissions } });
     res.status(201).json({ ok: true, staff: result.rows[0] });
   } catch (error) {
     if (error.code === '23505') return res.status(409).json({ error: 'That username is already in use.' });
     console.error('Create staff account error:', error);
     res.status(500).json({ error: 'Could not create staff account.' });
+  }
+});
+app.patch('/api/manager/staff/:id/waiter-code', managerAuth, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const waiterCode = typeof req.body.waiterCode === 'string' ? req.body.waiterCode.trim().toUpperCase() : '';
+    if (!Number.isSafeInteger(id) || id < 1 || !/^[A-Z0-9]{2,8}$/.test(waiterCode)) {
+      return res.status(400).json({ error: 'Use 2 to 8 letters or numbers for the waiter code.' });
+    }
+    const result = await pool.query(
+      "UPDATE staff_users SET waiter_code = $1, updated_at = NOW() WHERE id = $2 AND role = 'waiter' RETURNING id, display_name",
+      [waiterCode, id]
+    );
+    if (!result.rowCount) return res.status(404).json({ error: 'Waiter account not found.' });
+    await recordActivity({ action: 'waiter_code_changed', details: { staffId: id, waiterCode } });
+    res.json({ ok: true, waiterCode });
+  } catch (error) {
+    if (error.code === '23505') return res.status(409).json({ error: 'That waiter code is already in use.' });
+    console.error('Waiter code update error:', error);
+    res.status(500).json({ error: 'Could not update waiter code.' });
   }
 });
 app.patch('/api/manager/staff/:id', managerAuth, async (req, res) => {
