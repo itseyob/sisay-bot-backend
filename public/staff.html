@@ -69,6 +69,43 @@ hr{border:0;border-top:1px solid var(--border2);margin:22px 0}
 
 
 /* Match the customer palette. Keep the existing system font. */
+/* Equal-respect staff workspace: same visual priority for every role */
+#dashboard{max-width:1480px;margin:0 auto}
+.staff-topbar{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:18px;padding:18px 22px;background:var(--surface);border:1px solid var(--border);border-radius:20px;box-shadow:0 8px 26px rgba(61,43,26,.055)}
+.staff-brand{display:flex;align-items:center;gap:12px}
+.staff-brand-mark{width:44px;height:44px;display:grid;place-items:center;border-radius:14px;background:var(--gold-ll);color:var(--earth);font-size:22px}
+.staff-brand h1{font-size:clamp(21px,3vw,28px);color:var(--earth);margin:0!important}
+.staff-brand p{font-size:12px;color:var(--text2);margin-top:3px}
+.staff-user-tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.staff-identity{display:flex;align-items:center;gap:9px;padding:8px 12px;border:1px solid var(--border);border-radius:30px;background:var(--earth-ll)}
+.staff-avatar{width:32px;height:32px;display:grid;place-items:center;border-radius:50%;background:var(--olive);color:#fff;font-weight:800}
+.staff-identity strong{display:block;font-size:13px;color:var(--earth)}
+.staff-identity small{display:block;font-size:11px;color:var(--text2)}
+.staff-logout{width:auto;margin:0;padding:9px 13px;background:var(--surface)!important;color:var(--text2)!important;border:1px solid var(--border2)!important;box-shadow:none}
+.staff-welcome{display:flex;justify-content:space-between;gap:14px;align-items:center;flex-wrap:wrap;margin:0 0 16px;padding:18px 20px;border-radius:18px;background:linear-gradient(110deg,var(--earth),var(--earth-m));color:#fff}
+.staff-welcome h2{font-size:20px;margin:0 0 4px;color:#fff}
+.staff-welcome p{color:#F2E5D3!important;margin:0}
+.staff-welcome .shift-note{font-size:12px;color:#F2E5D3!important}
+.staff-section-grid{display:grid;grid-template-columns:minmax(250px,1fr) minmax(0,1.55fr);gap:18px;align-items:start}
+#dashboard .table-card{min-width:0}
+#dashboard .table-card h3{display:flex;align-items:center;gap:9px;padding-bottom:12px;border-bottom:1px solid var(--border);font-size:18px}
+#tablesGrid .table-card{transition:transform .18s,border-color .18s,box-shadow .18s}
+#tablesGrid .table-card:hover{transform:translateY(-2px);box-shadow:0 8px 18px rgba(61,43,26,.08)}
+#ordersList .order-card{border-left:4px solid var(--gold)}
+#ordersList .order-card:focus-within{border-color:var(--sage)}
+#ordersList .status-btns button{flex:1 1 auto}
+#menuList .menu-row{padding:14px 10px;border-radius:12px;gap:12px}
+#menuList .menu-row:nth-child(even){background:var(--earth-ll)}
+#analytics{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px}
+#analytics p{padding:14px;border:1px solid var(--border);background:var(--earth-ll);border-radius:14px;margin:0}
+#analytics strong{display:block;font-size:19px;color:var(--olive)}
+.staff-empty{padding:20px;border:1px dashed var(--border2);border-radius:14px;text-align:center;color:var(--text2)}
+.staff-access-note{padding:12px 14px;border-radius:12px;background:var(--gold-ll);color:var(--earth-m);font-size:12px;margin-bottom:12px}
+.staff-login-brand{font-weight:800;letter-spacing:2px;color:var(--olive);font-size:11px;margin-bottom:10px}
+#dashboard .btn-sm{width:auto}
+@media(max-width:850px){.staff-section-grid{grid-template-columns:1fr}}
+@media(max-width:520px){.staff-topbar{padding:14px}.staff-user-tools{width:100%;justify-content:space-between}.staff-identity{flex:1}.staff-welcome{padding:16px}.staff-section-grid{gap:12px}#dashboard .table-card{padding:14px}}
+
 :root{--sage:#7C8F6E;--sage-l:#A8BF9A;--sage-ll:#EAF0E5;--olive:#5C6B3A;--olive-l:#8A9B5A;--olive-ll:#E8EDDA;--terra:#B85C38;--terra-l:#D4845C;--terra-ll:#F5E0D5;--earth:#3D2B1A;--earth-m:#6B4C32;--earth-l:#C4A882;--earth-ll:#F7F2EC;--gold:#C49A3C;--gold-l:#E8C96A;--gold-ll:#FBF4E0;--bg:#F4EFE6;--surface:#FFFDF8;--surface2:#F0EBE0;--text:#2C1F0F;--text2:#6B4C32;--text3:#9A7B5A;--border:rgba(93,67,38,.12);--border2:rgba(93,67,38,.22)}
 body{background:var(--bg)!important;color:var(--text)!important;font-family:system-ui!important}
 .login-box,.table-card,.order-card{background:var(--surface)!important;color:var(--text)!important;border:1px solid var(--border)!important;box-shadow:0 10px 30px rgba(61,43,26,.07)}
@@ -94,7 +131,7 @@ hr{border-color:var(--border2)}.menu-row{border-top:1px solid var(--border)}
 <body>
 <div class="container">
     <div id="loginDiv" class="login-box">
-        <h2>Staff Login</h2>
+        <div class="staff-login-brand">SISAY GOAT TIBS · TEAM WORKSPACE</div><h2>Staff Login</h2>
         <input id="staffUsername" autocomplete="username" placeholder="Username">
         <input type="password" id="staffPassword" autocomplete="current-password" placeholder="Password">
         <button onclick="login()">Login</button>
@@ -108,19 +145,21 @@ hr{border-color:var(--border2)}.menu-row{border-top:1px solid var(--border)}
         <p id="passwordError" role="alert"></p>
     </div>
     <div id="dashboard" class="dashboard">
-        <h1>🪑 Sisay Staff Dashboard</h1>
-        <div style="display:flex;gap:20px;flex-wrap:wrap;">
-            <div class="table-card" id="tablesPanel" style="flex:2"><h3>Tables</h3><div id="tablesGrid" class="grid"></div></div>
-            <div class="table-card" id="ordersPanel" style="flex:3"><h3>📋 Live Orders</h3><div id="ordersList"></div></div>
+        <div class="staff-topbar">
+            <div class="staff-brand"><div class="staff-brand-mark"><i class="ti ti-tools-kitchen-2"></i></div><div><h1>Sisay Team Workspace</h1><p>One team. One standard of respect.</p></div></div>
+            <div class="staff-user-tools"><div class="staff-identity"><span class="staff-avatar" id="staffAvatar">S</span><span><strong id="staffDisplayName">Team member</strong><small id="staffRoleLabel">Staff</small></span></div><button class="staff-logout" onclick="logout()" type="button"><i class="ti ti-logout"></i> Sign out</button></div>
         </div>
-        <hr>
-        <div class="table-card" id="menuPanel">
-            <h3>🍽️ Menu Management</h3>
-            <p>Staff cannot add dishes or edit names or prices. Availability changes require manager permission.</p>
-            <p class="staff-menu-note">If your account has permission, you can change whether an existing dish is available. Only the manager can add dishes or edit names and prices.</p>
+        <section class="staff-welcome"><div><h2 id="staffWelcome">Welcome to your workspace</h2><p class="shift-note">Your work matters. Thank you for being part of the team.</p></div><span class="shift-note"><i class="ti ti-refresh"></i> Live updates</span></section>
+        <div class="staff-section-grid">
+            <div class="table-card" id="tablesPanel"><h3><i class="ti ti-armchair"></i> Tables</h3><div id="tablesGrid" class="grid"></div></div>
+            <div class="table-card" id="ordersPanel"><h3><i class="ti ti-receipt"></i> Live Orders</h3><div id="ordersList"></div></div>
+        </div>
+        <div class="table-card" id="menuPanel" style="margin-top:18px">
+            <h3><i class="ti ti-tools-kitchen-2"></i> Menu Availability</h3>
+            <p class="staff-menu-note">All team members are equally valued. Menu editing and pricing are managed by the manager; availability controls appear only when your role has permission.</p>
             <div id="menuList"></div>
         </div>
-        <div class="table-card" id="analyticsPanel"><h3>📊 Today's Analytics</h3><div id="analytics"></div></div>
+        <div class="table-card" id="analyticsPanel" style="margin-top:18px"><h3><i class="ti ti-chart-bar"></i> Today's Overview</h3><div id="analytics"></div></div>
     </div>
 </div>
 <script>
@@ -169,10 +208,13 @@ hr{border-color:var(--border2)}.menu-row{border-top:1px solid var(--border)}
     }
     function startDashboard(user) {
         document.getElementById('dashboard').style.display = 'block';
-        if (user) {
-            const heading = document.querySelector('#dashboard h1');
-            if (heading) heading.textContent = '🪑 Sisay Staff Dashboard · ' + user.displayName;
-        }
+        const displayName = user && user.displayName ? user.displayName : 'Team member';
+        const roleLabels = { waiter: 'Waiter', kitchen_staff: 'Kitchen Staff', supervisor: 'Supervisor' };
+        const roleLabel = roleLabels[user && user.role] || 'Staff';
+        document.getElementById('staffDisplayName').textContent = displayName;
+        document.getElementById('staffRoleLabel').textContent = roleLabel;
+        document.getElementById('staffWelcome').textContent = 'Welcome, ' + displayName;
+        document.getElementById('staffAvatar').textContent = displayName.trim().charAt(0).toUpperCase() || 'S';
         loadAll();
         refreshTimer = setInterval(loadAll, 5000);
     }
