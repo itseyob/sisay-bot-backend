@@ -126,12 +126,12 @@ hr{border-color:var(--border2)}.menu-row{border-top:1px solid var(--border)}
 #analytics{color:var(--text2)}
 @media(max-width:760px){body{padding:12px}#dashboard>div[style*="display:flex"]{display:flex!important;flex-direction:column!important}#dashboard>div[style*="display:flex"]>.table-card{width:100%;flex:auto!important}}
 
-</style>
+#dashboard{display:grid;grid-template-columns:220px minmax(0,1fr);gap:20px;max-width:1600px;margin:0 auto}.staff-sidebar{position:sticky;top:14px;align-self:start;min-height:calc(100vh - 28px);padding:16px 10px;background:var(--surface);border:1px solid var(--border);border-radius:20px;display:flex;flex-direction:column;gap:7px}.sidebar-brand{padding:10px 12px 22px;color:var(--earth);letter-spacing:2px}.sidebar-brand span{color:var(--olive)}.staff-nav{width:100%;text-align:left;padding:13px;border:1px solid transparent;border-radius:12px;background:transparent;color:var(--text2);font-weight:700;cursor:pointer}.staff-nav.active{background:var(--earth-ll);border-color:var(--border);color:var(--earth)}.staff-main{min-width:0}.staff-header-actions{display:flex;align-items:center;gap:8px}.staff-header-actions select,#performanceDays{padding:9px;border:1px solid var(--border);border-radius:10px;background:var(--surface);color:var(--text)}.staff-view[hidden]{display:none!important}.performance-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:12px;margin-top:15px}.performance-stat{padding:16px;border-radius:14px;background:var(--earth-ll);border:1px solid var(--border)}.performance-stat span{display:block;color:var(--text2);font-size:12px}.performance-stat strong{display:block;color:var(--olive);font-size:23px;margin-top:7px}.team-performance-list{margin-top:18px;border-top:1px solid var(--border);padding-top:12px}.team-performance-row{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--border)}@media(max-width:850px){#dashboard{grid-template-columns:1fr}.staff-sidebar{position:static;min-height:0;display:flex;flex-direction:row;overflow-x:auto;padding:8px}.sidebar-brand{display:none}.staff-nav{width:auto;flex:0 0 auto;white-space:nowrap;padding:10px}.staff-main{min-width:0}}</style>
 </head>
 <body>
 <div class="container">
     <div id="loginDiv" class="login-box">
-        <div class="staff-login-brand">SISAY GOAT TIBS · TEAM WORKSPACE</div><h2>Staff Login</h2>
+        <div class="staff-login-brand">SISAY GOAT TIBS · TEAM WORKSPACE</div><label for="loginLanguage">Language / ቋንቋ</label><select id="loginLanguage"><option value="en">English</option><option value="am">አማርኛ</option></select><h2>Staff Login / የሰራተኛ መግቢያ</h2>
         <input id="staffUsername" autocomplete="username" placeholder="Username">
         <input type="password" id="staffPassword" autocomplete="current-password" placeholder="Password">
         <button onclick="login()">Login</button>
@@ -145,29 +145,34 @@ hr{border-color:var(--border2)}.menu-row{border-top:1px solid var(--border)}
         <p id="passwordError" role="alert"></p>
     </div>
     <div id="dashboard" class="dashboard">
-        <div class="staff-topbar">
+        <aside class="staff-sidebar"><b class="sidebar-brand">SISAY <span>TEAM</span></b><button class="staff-nav active" data-section="overview">⌂ Overview</button><button class="staff-nav" data-section="tables" id="navTables">▦ Tables</button><button class="staff-nav" data-section="orders" id="navOrders">▤ Orders</button><button class="staff-nav" data-section="menu" id="navMenu">☷ Menu availability</button><button class="staff-nav" data-section="performance" id="navPerformance">▥ My performance</button></aside><div class="staff-main"><div class="staff-topbar">
             <div class="staff-brand"><div class="staff-brand-mark"><i class="ti ti-tools-kitchen-2"></i></div><div><h1>Sisay Team Workspace</h1><p>One team. One standard of respect.</p></div></div>
-            <div class="staff-user-tools"><div class="staff-identity"><span class="staff-avatar" id="staffAvatar">S</span><span><strong id="staffDisplayName">Team member</strong><small id="staffRoleLabel">Staff</small></span></div><button class="staff-logout" onclick="logout()" type="button"><i class="ti ti-logout"></i> Sign out</button></div>
+            <div class="staff-user-tools"><div class="staff-identity"><span class="staff-avatar" id="staffAvatar">S</span><span><strong id="staffDisplayName">Team member</strong><small id="staffRoleLabel">Staff</small></span></div><div class="staff-header-actions"><select id="staffLanguage"><option value="en">English</option><option value="am">አማርኛ</option></select><button class="staff-logout" onclick="logout()" type="button">Sign out / ውጣ</button></div></div>
         </div>
-        <section class="staff-welcome"><div><h2 id="staffWelcome">Welcome to your workspace</h2><p class="shift-note">Your work matters. Thank you for being part of the team.</p></div><span class="shift-note"><i class="ti ti-refresh"></i> Live updates</span></section>
-        <div class="staff-section-grid">
-            <div class="table-card" id="tablesPanel"><h3><i class="ti ti-armchair"></i> Tables</h3><div id="tablesGrid" class="grid"></div></div>
-            <div class="table-card" id="ordersPanel"><h3><i class="ti ti-receipt"></i> Live Orders</h3><div id="ordersList"></div></div>
+        <section class="staff-welcome staff-view" data-view="overview"><div><h2 id="staffWelcome">Welcome to your workspace</h2><p class="shift-note">Your work matters. Thank you for being part of the team.</p></div><span class="shift-note"><i class="ti ti-refresh"></i> Live updates</span></section>
+        <div class="staff-section-grid staff-view" data-view="overview">
+            <div class="table-card" id="tablesPanel" data-view="tables"><h3><i class="ti ti-armchair"></i> Tables</h3><div id="tablesGrid" class="grid"></div></div>
+            <div class="table-card" id="ordersPanel" data-view="orders"><h3><i class="ti ti-receipt"></i> Live Orders</h3><div id="ordersList"></div></div>
         </div>
-        <div class="table-card" id="menuPanel" style="margin-top:18px">
+        <div class="table-card staff-view" data-view="menu" id="menuPanel" style="margin-top:18px">
             <h3><i class="ti ti-tools-kitchen-2"></i> Menu Availability</h3>
             <p class="staff-menu-note">All team members are equally valued. Menu editing and pricing are managed by the manager; availability controls appear only when your role has permission.</p>
             <div id="menuList"></div>
         </div>
-        <div class="table-card" id="analyticsPanel" style="margin-top:18px"><h3><i class="ti ti-chart-bar"></i> Today's Overview</h3><div id="analytics"></div></div>
-    </div>
-</div>
-<script>
+        <section class="table-card staff-view" data-view="performance" id="performancePanel"><h3>My Performance / የእኔ አፈጻጸም</h3><label>Period / ጊዜ <select id="performanceDays"><option value="7">7 days</option><option value="10" selected>10 days</option><option value="30">30 days</option><option value="35">35 days</option></select></label><div id="performanceStats" class="performance-grid"></div><div id="teamPerformance" hidden></div></section></div></div><script>
     let staffToken = '';
     let refreshTimer = null;
     let currentStaffUser = null;
     const can = permission => !!(currentStaffUser && (currentStaffUser.permissions || []).includes(permission));
     const authHeaders = (extra = {}) => ({ ...extra, 'Authorization': 'Bearer ' + staffToken });
+    let staffLang=localStorage.getItem('sisay-staff-language')||'en';
+    function setStaffLanguage(v){staffLang=v==='am'?'am':'en';localStorage.setItem('sisay-staff-language',staffLang);document.documentElement.lang=staffLang;document.getElementById('staffLanguage').value=staffLang;document.getElementById('loginLanguage').value=staffLang;}
+    document.getElementById('loginLanguage').value=staffLang;document.getElementById('staffLanguage').value=staffLang;
+    document.getElementById('loginLanguage').addEventListener('change',e=>setStaffLanguage(e.target.value));
+    document.getElementById('staffLanguage').addEventListener('change',e=>setStaffLanguage(e.target.value));
+    document.querySelectorAll('.staff-nav[data-section]').forEach(b=>b.addEventListener('click',()=>showStaffSection(b.dataset.section)));
+    document.getElementById('performanceDays').addEventListener('change',()=>loadPerformance());
+
     async function login() {
         const username = document.getElementById('staffUsername').value.trim();
         const password = document.getElementById('staffPassword').value;
@@ -215,8 +220,8 @@ hr{border-color:var(--border2)}.menu-row{border-top:1px solid var(--border)}
         document.getElementById('staffRoleLabel').textContent = roleLabel;
         document.getElementById('staffWelcome').textContent = 'Welcome, ' + displayName;
         document.getElementById('staffAvatar').textContent = displayName.trim().charAt(0).toUpperCase() || 'S';
-        loadAll();
-        refreshTimer = setInterval(loadAll, 5000);
+        showStaffSection('overview');loadAll();
+        refreshTimer = setInterval(loadAll, 15000);
     }
     function logout() {
         staffToken = '';
@@ -231,13 +236,13 @@ hr{border-color:var(--border2)}.menu-row{border-top:1px solid var(--border)}
         const tasks = [];
         if (can('view_tables')) tasks.push(loadTables());
         if (can('view_orders')) tasks.push(loadOrders());
-        if (can('view_basic_analytics')) tasks.push(loadAnalytics());
+        if (can('view_own_performance') || (currentStaffUser.role==='supervisor' && can('view_team_performance'))) tasks.push(loadPerformance());
         if (can('view_menu')) tasks.push(loadMenu());
         await Promise.allSettled(tasks);
         document.getElementById('tablesPanel').style.display = can('view_tables') ? '' : 'none';
         document.getElementById('ordersPanel').style.display = can('view_orders') ? '' : 'none';
         document.getElementById('menuPanel').style.display = can('view_menu') ? '' : 'none';
-        document.getElementById('analyticsPanel').style.display = can('view_basic_analytics') ? '' : 'none';
+        document.getElementById('navTables').hidden=!can('view_tables');document.getElementById('navOrders').hidden=!can('view_orders');document.getElementById('navMenu').hidden=!can('view_menu');document.getElementById('navPerformance').hidden=!(can('view_own_performance')||(currentStaffUser.role==='supervisor'&&can('view_team_performance')));
     }
     async function loadTables() {
         const res = await fetch('/api/admin/tables', { headers: authHeaders() });
@@ -288,15 +293,25 @@ hr{border-color:var(--border2)}.menu-row{border-top:1px solid var(--border)}
             await loadAll();
         } catch (error) { alert(error.message); }
     }
-    async function loadAnalytics() {
-        const res = await fetch('/api/admin/analytics', { headers: authHeaders() });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Could not load analytics');
-        document.getElementById('analytics').innerHTML = `
-            <p>📅 Today's Orders: ${data.todayOrders}</p>
-            <p>💰 Revenue: ${data.revenue} br</p>
-            <p>🔥 Top items: ${data.topItems.join(', ') || 'none'}</p>
-        `;
+
+    async function loadPerformance(){
+      const days=Number(document.getElementById('performanceDays').value||10);
+      const res=await fetch('/api/staff/performance?days='+days,{headers:authHeaders()});const data=await res.json();
+      if(!res.ok)throw new Error(data.error||'Could not load performance');
+      const o=data.own||{},avg=Number(o.avgCompletionSeconds)||0;
+      const labels=staffLang==='am'?['የተያዙ ትዕዛዞች','የተጠናቀቁ','የተሰረዙ / ውድቅ','የሽያጭ ዋጋ (ብር)','አማካይ ጊዜ']:['Orders handled','Completed','Cancelled / rejected','Sales value (ETB)','Average completion'];
+      const vals=[o.handledOrders||0,o.completed||0,(o.cancelled||0)+(o.rejected||0),Number(o.sales||0).toLocaleString(),avg?Math.floor(avg/60)+'m '+Math.round(avg%60)+'s':'—'];
+      document.getElementById('performanceStats').innerHTML=labels.map((x,k)=>'<div class="performance-stat"><span>'+x+'</span><strong>'+vals[k]+'</strong></div>').join('');
+      const team=document.getElementById('teamPerformance');
+      if(data.team&&data.team.length){team.hidden=false;team.className='team-performance-list';team.innerHTML='<h4>'+(staffLang==='am'?'የቡድን አፈጻጸም':'Team performance')+'</h4>'+data.team.map(x=>'<div class="team-performance-row"><strong>'+escapeMenuText(x.name)+'</strong><span>'+x.handledOrders+' / '+x.completed+' · '+Number(x.sales).toLocaleString()+' ETB</span></div>').join('')}else{team.hidden=true;team.innerHTML=''}
+    }
+    function showStaffSection(section){
+      document.querySelectorAll('.staff-nav[data-section]').forEach(b=>b.classList.toggle('active',b.dataset.section===section));
+      document.querySelectorAll('.staff-view').forEach(v=>v.hidden=v.dataset.view!==section);
+      if(section==='performance')loadPerformance().catch(e=>document.getElementById('performanceStats').textContent=e.message);
+      if(section==='tables')loadTables().catch(()=>{});
+      if(section==='orders')loadOrders().catch(()=>{});
+      if(section==='menu')loadMenu().catch(()=>{});
     }
     async function loadMenu() {
         try {
