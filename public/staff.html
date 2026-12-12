@@ -296,15 +296,19 @@ hr{border-color:var(--border2)}.menu-row{border-top:1px solid var(--border)}
     }
 
     async function loadPerformance(){
-      const days=Number(document.getElementById('performanceDays').value||10);
+      const selector=document.getElementById('performanceDays');
+      const isSupervisor=currentStaffUser&&currentStaffUser.role==='supervisor'&&(currentStaffUser.permissions||[]).includes('view_team_performance');
+      [...selector.options].forEach(option=>{option.hidden=Number(option.value)>10&&!isSupervisor;});
+      if(Number(selector.value)>10&&!isSupervisor)selector.value='10';
+      const days=Number(selector.value||10);
       const res=await fetch('/api/staff/performance?days='+days,{headers:authHeaders()});const data=await res.json();
       if(!res.ok)throw new Error(data.error||'Could not load performance');
-      const o=data.own||{},avg=Number(o.avgCompletionSeconds)||0;
-      const labels=staffLang==='am'?['የተያዙ ትዕዛዞች','የተጠናቀቁ','የተሰረዙ / ውድቅ','የሽያጭ ዋጋ (ብር)','አማካይ ጊዜ']:['Orders handled','Completed','Cancelled / rejected','Sales value (ETB)','Average completion'];
-      const vals=[o.handledOrders||0,o.completed||0,(o.cancelled||0)+(o.rejected||0),Number(o.sales||0).toLocaleString(),avg?Math.floor(avg/60)+'m '+Math.round(avg%60)+'s':'—'];
+      const o=data.own||{};
+      const labels=staffLang==='am'?['የተያዙ ትዕዛዞች','የተጠናቀቁ','የተሰረዙ / ውድቅ','የመጨረሻ አስተናጋጅ ሽያጭ (ብር)']:['Orders handled','Completed','Cancelled / rejected','Sales credited to final handler (ETB)'];
+      const vals=[o.handledOrders||0,o.completed||0,(o.cancelled||0)+(o.rejected||0),Number(o.sales||0).toLocaleString()];
       document.getElementById('performanceStats').innerHTML=labels.map((x,k)=>'<div class="performance-stat"><span>'+x+'</span><strong>'+vals[k]+'</strong></div>').join('');
       const team=document.getElementById('teamPerformance');
-      if(data.team&&data.team.length){team.hidden=false;team.className='team-performance-list';team.innerHTML='<h4>'+(staffLang==='am'?'የቡድን አፈጻጸም':'Team performance')+'</h4>'+data.team.map(x=>'<div class="team-performance-row"><strong>'+escapeMenuText(x.name)+'</strong><span>'+x.handledOrders+' / '+x.completed+' · '+Number(x.sales).toLocaleString()+' ETB</span></div>').join('')}else{team.hidden=true;team.innerHTML=''}
+      if(data.team&&data.team.length){team.hidden=false;team.className='team-performance-list';team.innerHTML='<h4>'+(staffLang==='am'?'የቡድን አፈጻጸም':'Team performance')+'</h4>'+data.team.map(x=>'<div class="team-performance-row"><strong>'+escapeMenuText(x.name)+'</strong><span>'+x.handledOrders+' handled / '+x.completed+' completed · '+Number(x.sales).toLocaleString()+' ETB final-handler sales</span></div>').join('')}else{team.hidden=true;team.innerHTML=''}
     }
     function showStaffSection(section){
       document.querySelectorAll('.staff-nav[data-section]').forEach(b=>b.classList.toggle('active',b.dataset.section===section));
