@@ -779,10 +779,7 @@ app.post('/api/admin/activate-table', adminAuth, requireStaffPermission('manage_
       return res.status(400).json({ error: 'Invalid table' });
     }
 
-    const sessionToken = require('crypto')
-      .randomBytes(4)
-      .toString('hex')
-      .toUpperCase();
+    const sessionToken = crypto.randomBytes(32).toString('hex').toUpperCase();
 
     await pool.query(
       `INSERT INTO table_sessions (table_number, session_token, active, updated_at)
@@ -1013,7 +1010,7 @@ app.post('/api/manager/tables/:table/activate', managerAuth, async (req, res) =>
   try {
     const table = Number(req.params.table);
     if (!isValidTable(table)) return res.status(400).json({ error: 'Invalid table.' });
-    const sessionToken = crypto.randomBytes(4).toString('hex').toUpperCase();
+    const sessionToken = crypto.randomBytes(32).toString('hex').toUpperCase();
     await pool.query(`INSERT INTO table_sessions (table_number, session_token, active, updated_at) VALUES ($1, $2, TRUE, NOW()) ON CONFLICT (table_number) DO UPDATE SET session_token = EXCLUDED.session_token, active = TRUE, updated_at = NOW()`, [table, sessionToken]);
     await recordActivity({ action: 'table_activated', details: { table } });
     res.json({ ok: true, session: sessionToken, qrUrl: `/customer.html?table=${table}&session=${sessionToken}` });
@@ -1238,7 +1235,9 @@ app.patch('/api/manager/staff/:id', managerAuth, async (req, res) => {
   try {
     const id = Number(req.params.id);
     const { displayName, role, active } = req.body;
-    const permissions = req.body.permissions === undefined ? undefined : normalizePermissions(role || 'waiter', req.body.permissions);
+    const permissions = req.body.permissions === undefined
+      ? (role === undefined ? undefined : ROLE_DEFAULT_PERMISSIONS[role])
+      : normalizePermissions(role || 'waiter', req.body.permissions);
     if (!Number.isSafeInteger(id) || id < 1 ||
         (displayName !== undefined && (typeof displayName !== 'string' || !displayName.trim() || displayName.trim().length > 100)) ||
         (role !== undefined && !STAFF_ROLES.includes(role)) ||
@@ -1247,7 +1246,7 @@ app.patch('/api/manager/staff/:id', managerAuth, async (req, res) => {
       return res.status(400).json({ error: 'Invalid staff account changes.' });
     }
     const result = await pool.query(
-      'UPDATE staff_users SET display_name = COALESCE($1, display_name), role = COALESCE($2, role), active = COALESCE($3, active), permissions = COALESCE($4::jsonb, permissions), token_version = CASE WHEN $3 = FALSE THEN token_version + 1 ELSE token_version END, updated_at = NOW() WHERE id = $5 RETURNING id',
+      'UPDATE staff_users SET display_name = COALESCE($1, display_name), role = COALESCE($2, role), active = COALESCE($3, active), permissions = COALESCE($4::jsonb, permissions), token_version = CASE WHEN $2 IS NOT NULL OR $3 = FALSE OR $4 IS NOT NULL THEN token_version + 1 ELSE token_version END, updated_at = NOW() WHERE id = $5 RETURNING id',
       [displayName === undefined ? null : displayName.trim(), role === undefined ? null : role, active === undefined ? null : active, permissions === undefined ? null : JSON.stringify(permissions), id]
     );
     if (!result.rowCount) return res.status(404).json({ error: 'Staff account not found.' });
