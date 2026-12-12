@@ -1174,31 +1174,21 @@ app.get('/api/staff/performance', adminAuth, async (req, res) => {
     const canViewTeam = req.staffUser.role === 'supervisor' && req.staffUser.permissions.includes('view_team_performance');
     if (!canViewOwn && !canViewTeam) return res.status(403).json({ error: 'Performance statistics are not enabled for your account.' });
     const own = await pool.query(
-      `WITH handled AS (
-         SELECT DISTINCT (details->>'orderId')::bigint AS order_id
-         FROM activity_logs
-         WHERE actor_staff_id = $1 AND action = 'order_status_changed'
-           AND created_at >= NOW() - ($2::int * INTERVAL '1 day')
-           AND details->>'orderId' ~ '^[0-9]+,
+      "WITH handled AS (SELECT DISTINCT (details->>'orderId')::bigint AS order_id FROM activity_logs WHERE actor_staff_id = $1 AND action = 'order_status_changed' AND created_at >= NOW() - ($2::int * INTERVAL '1 day') AND details->>'orderId' IS NOT NULL) SELECT COUNT(*)::int AS handled_orders, COUNT(*) FILTER (WHERE o.status = 'served')::int AS completed, COUNT(*) FILTER (WHERE o.status = 'cancelled')::int AS cancelled, COUNT(*) FILTER (WHERE o.status = 'rejected')::int AS rejected, COALESCE(SUM(o.total) FILTER (WHERE o.status NOT IN ('cancelled','rejected')),0)::numeric AS sales, COALESCE(AVG(EXTRACT(EPOCH FROM (o.updated_at - o.created_at))) FILTER (WHERE o.status = 'served'),0)::numeric AS avg_completion_seconds FROM handled h JOIN orders o ON o.id = h.order_id",
       [req.staffUser.id, ownDays]
     );
     let team = [];
     if (canViewTeam) {
       const result = await pool.query(
-        `WITH handled AS (
-          SELECT DISTINCT actor_staff_id, (details->>'orderId')::bigint AS order_id
-          FROM activity_logs
-          WHERE actor_staff_id IS NOT NULL AND action = 'order_status_changed'
-            AND created_at >= NOW() - ($1::int * INTERVAL '1 day')
-            AND details->>'orderId' ~ '^[0-9]+,
+        "WITH handled AS (SELECT DISTINCT actor_staff_id, (details->>'orderId')::bigint AS order_id FROM activity_logs WHERE actor_staff_id IS NOT NULL AND action = 'order_status_changed' AND created_at >= NOW() - ($1::int * INTERVAL '1 day') AND details->>'orderId' IS NOT NULL) SELECT s.display_name AS name, COUNT(*)::int AS handled_orders, COUNT(*) FILTER (WHERE o.status = 'served')::int AS completed, COUNT(*) FILTER (WHERE o.status IN ('cancelled','rejected'))::int AS cancelled, COALESCE(SUM(o.total) FILTER (WHERE o.status NOT IN ('cancelled','rejected')),0)::numeric AS sales FROM handled h JOIN orders o ON o.id = h.order_id JOIN staff_users s ON s.id = h.actor_staff_id GROUP BY h.actor_staff_id, s.display_name ORDER BY handled_orders DESC",
         [days]
       );
-      team = result.rows.map(row => ({ ...row, sales: Number(row.sales) }));
+      team = result.rows.map(row => ({ name: row.name, handledOrders: row.handled_orders, completed: row.completed, cancelled: row.cancelled, sales: Number(row.sales) }));
     }
     const row = own.rows[0];
     res.json({
       days, maxDays, role: req.staffUser.role,
-      own: { ...row, sales: Number(row.sales), avgCompletionSeconds: Math.round(Number(row.avgCompletionSeconds)) },
+      own: { handledOrders: row.handled_orders, completed: row.completed, cancelled: row.cancelled, rejected: row.rejected, sales: Number(row.sales), avgCompletionSeconds: Math.round(Number(row.avg_completion_seconds)) },
       team
     });
   } catch (error) {
@@ -1228,7 +1218,7 @@ app.get('/api/manager/analytics', managerAuth, async (req, res) => {
       'SELECT EXTRACT(HOUR FROM created_at)::int AS hour, COUNT(*)::int AS orders FROM orders WHERE created_at >= $1::timestamptz AND created_at < $2::timestamptz GROUP BY EXTRACT(HOUR FROM created_at) ORDER BY orders DESC LIMIT 3', params
     );
     const byStaff = await pool.query(
-      `WITH handled AS (SELECT DISTINCT actor_staff_id, (details->>'orderId')::bigint AS order_id FROM activity_logs WHERE actor_staff_id IS NOT NULL AND action = 'order_status_changed' AND created_at >= $1::timestamptz AND created_at < $2::timestamptz AND details->>'orderId' ~ '^[0-9]+
+      "WITH handled AS (SELECT DISTINCT actor_staff_id, (details->>'orderId')::bigint AS order_id FROM activity_logs WHERE actor_staff_id IS NOT NULL AND action = 'order_status_changed' AND created_at >= $1::timestamptz AND created_at < $2::timestamptz AND details->>'orderId' IS NOT NULL) SELECT s.display_name AS name, COUNT(*)::int AS orders, COALESCE(SUM(o.total) FILTER (WHERE o.status NOT IN ('cancelled','rejected')),0)::numeric AS sales FROM handled h JOIN orders o ON o.id = h.order_id JOIN staff_users s ON s.id = h.actor_staff_id GROUP BY h.actor_staff_id, s.display_name ORDER BY orders DESC LIMIT 100", params
     );
     res.json({ from, to, ...summary.rows[0], revenue: Number(summary.rows[0].revenue),
       avgFulfillmentSeconds: Math.round(Number(summary.rows[0].avgFulfillmentSeconds)),
