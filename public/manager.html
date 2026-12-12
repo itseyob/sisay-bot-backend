@@ -82,6 +82,7 @@ function setManagerLanguage(v){
 $('managerLanguage').value=managerLang;$('managerLanguageTop').value=managerLang;
 $('managerLanguage').addEventListener('change',e=>setManagerLanguage(e.target.value));
 $('managerLanguageTop').addEventListener('change',e=>setManagerLanguage(e.target.value));
+setManagerLanguage(managerLang);
 
 const permissionLabels={view_tables:'View tables',manage_tables:'Manage tables',view_orders:'View orders',update_orders:'Update orders',view_menu:'View menu',toggle_menu_availability:'Change menu availability',view_basic_analytics:'View basic analytics',view_own_performance:'View own performance',view_team_performance:'View team performance'};
 function selectedPermissions(container){return [...container.querySelectorAll('input[type=checkbox]:checked')].map(x=>x.value)}
