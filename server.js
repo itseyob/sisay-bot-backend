@@ -201,6 +201,8 @@ async function initializeDatabase() {
         ELSE '["view_orders","update_orders"]'::jsonb
       END
       WHERE permissions = '[]'::jsonb;
+      UPDATE staff_users SET permissions = permissions || '["view_own_performance"]'::jsonb WHERE NOT permissions ? 'view_own_performance';
+      UPDATE staff_users SET permissions = permissions || '["view_team_performance"]'::jsonb WHERE role = 'supervisor' AND NOT permissions ? 'view_team_performance';
 
       ALTER TABLE orders ADD COLUMN IF NOT EXISTS handled_by_staff_id BIGINT REFERENCES staff_users(id) ON DELETE SET NULL;
       ALTER TABLE orders ADD COLUMN IF NOT EXISTS handled_by_staff_name TEXT;
@@ -628,13 +630,14 @@ const STAFF_SESSION_SECRET = process.env.STAFF_SESSION_SECRET;
 const STAFF_ROLES = ['waiter', 'kitchen_staff', 'supervisor', 'staff'];
 const STAFF_PERMISSION_KEYS = [
   'view_tables', 'manage_tables', 'view_orders', 'update_orders',
-  'view_menu', 'toggle_menu_availability', 'view_basic_analytics'
+  'view_menu', 'toggle_menu_availability', 'view_basic_analytics',
+  'view_own_performance', 'view_team_performance'
 ];
 const ROLE_DEFAULT_PERMISSIONS = {
-  waiter: ['view_tables', 'view_orders', 'update_orders', 'view_menu'],
-  kitchen_staff: ['view_orders', 'update_orders'],
+  waiter: ['view_tables', 'view_orders', 'update_orders', 'view_menu', 'view_own_performance'],
+  kitchen_staff: ['view_orders', 'update_orders', 'view_own_performance'],
   supervisor: [...STAFF_PERMISSION_KEYS],
-  staff: ['view_orders', 'update_orders']
+  staff: ['view_orders', 'update_orders', 'view_own_performance']
 };
 function normalizePermissions(role, permissions) {
   const source = Array.isArray(permissions) ? permissions : (ROLE_DEFAULT_PERMISSIONS[role] || []);
@@ -1161,6 +1164,53 @@ app.get('/api/manager/orders', managerAuth, async (req, res) => {
     res.status(500).json({ error: 'Could not load recent orders.' });
   }
 });
+app.get('/api/staff/performance', adminAuth, async (req, res) => {
+  try {
+    const requestedDays = Number.parseInt(req.query.days || '10', 10);
+    const maxDays = req.staffUser.role === 'supervisor' ? 35 : 10;
+    const days = Number.isInteger(requestedDays) ? Math.max(1, Math.min(maxDays, requestedDays)) : maxDays;
+    const canViewOwn = req.staffUser.permissions.includes('view_own_performance');
+    const canViewTeam = req.staffUser.role === 'supervisor' && req.staffUser.permissions.includes('view_team_performance');
+    if (!canViewOwn && !canViewTeam) return res.status(403).json({ error: 'Performance statistics are not enabled for your account.' });
+    const own = await pool.query(
+      `SELECT COUNT(*)::int AS "handledOrders",
+              COUNT(*) FILTER (WHERE status = 'served')::int AS completed,
+              COUNT(*) FILTER (WHERE status = 'cancelled')::int AS cancelled,
+              COUNT(*) FILTER (WHERE status = 'rejected')::int AS rejected,
+              COALESCE(SUM(total) FILTER (WHERE status NOT IN ('cancelled','rejected')),0)::numeric AS sales,
+              COALESCE(AVG(EXTRACT(EPOCH FROM (updated_at - created_at))) FILTER (WHERE status = 'served'),0)::numeric AS "avgCompletionSeconds"
+       FROM orders
+       WHERE handled_by_staff_id = $1 AND created_at >= NOW() - ($2::int * INTERVAL '1 day')`,
+      [req.staffUser.id, days]
+    );
+    let team = [];
+    if (canViewTeam) {
+      const result = await pool.query(
+        `SELECT COALESCE(handled_by_staff_name, s.display_name, 'Unknown') AS name,
+                COUNT(*)::int AS "handledOrders",
+                COUNT(*) FILTER (WHERE o.status = 'served')::int AS completed,
+                COUNT(*) FILTER (WHERE o.status IN ('cancelled','rejected'))::int AS cancelled,
+                COALESCE(SUM(o.total) FILTER (WHERE o.status NOT IN ('cancelled','rejected')),0)::numeric AS sales
+         FROM orders o LEFT JOIN staff_users s ON s.id = o.handled_by_staff_id
+         WHERE o.handled_by_staff_id IS NOT NULL AND o.created_at >= NOW() - ($1::int * INTERVAL '1 day')
+         GROUP BY o.handled_by_staff_id, handled_by_staff_name, s.display_name
+         ORDER BY "handledOrders" DESC`,
+        [days]
+      );
+      team = result.rows.map(row => ({ ...row, sales: Number(row.sales) }));
+    }
+    const row = own.rows[0];
+    res.json({
+      days, maxDays, role: req.staffUser.role,
+      own: { ...row, sales: Number(row.sales), avgCompletionSeconds: Math.round(Number(row.avgCompletionSeconds)) },
+      team
+    });
+  } catch (error) {
+    console.error('Staff performance error:', error);
+    res.status(500).json({ error: 'Could not load performance statistics.' });
+  }
+});
+
 app.get('/api/manager/analytics', managerAuth, async (req, res) => {
   try {
     const range = ['today', 'week', 'month'].includes(req.query.range) ? req.query.range : 'today';
