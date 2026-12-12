@@ -86,8 +86,6 @@ const pool = new Pool({
 // Automatically cancel orders that remain pending for more than five minutes.
 async function expirePendingOrders() {
   try {
-    const sessionResult = await pool.query('SELECT session_token FROM table_sessions WHERE table_number = $1 AND (customer_code = $2 OR session_token = $2) AND active = TRUE', [tableNumber, session]);
-    if (!sessionResult.rowCount) return res.status(403).json({ error: 'Table session is not active.' });
     const result = await pool.query(
       `UPDATE orders
        SET status = 'cancelled', updated_at = NOW()
@@ -602,6 +600,9 @@ app.post('/api/cancel-order/:orderId', async (req, res) => {
     if (!isValidTable(tableNumber) || !session || !/^\d+$/.test(String(orderId))) {
       return res.status(400).json({ error: 'Invalid cancellation request' });
     }
+
+    const sessionResult = await pool.query('SELECT session_token FROM table_sessions WHERE table_number = $1 AND (customer_code = $2 OR session_token = $2) AND active = TRUE', [tableNumber, session]);
+    if (!sessionResult.rowCount) return res.status(403).json({ error: 'Table session is not active.' });
 
     const result = await pool.query(
       `UPDATE orders
