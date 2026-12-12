@@ -1244,11 +1244,21 @@ app.get('/api/manager/analytics', managerAuth, async (req, res) => {
     const from = validDate(req.query.from) ? req.query.from : new Date(Date.now() - 29 * 86400000).toISOString().slice(0,10);
     const to = validDate(req.query.to) ? req.query.to : today;
     if (from > to || to > today) return res.status(400).json({ error: 'Choose a valid date range ending today or earlier.' });
-    const fromTs = from + 'T00:00:00Z';
-    const toTs = new Date(Date.parse(to + 'T00:00:00Z') + 86400000).toISOString();
+    const fromTs = from + 'T00:00:00+03:00';
+    const toTs = new Date(Date.parse(to + 'T00:00:00+03:00') + 86400000).toISOString();
     const params = [fromTs, toTs];
     const summary = await pool.query(
-      'SELECT COUNT(*) FILTER (WHERE status <> \'cancelled\')::int AS "todayOrders", COALESCE(SUM(total) FILTER (WHERE status NOT IN (\'cancelled\', \'rejected\')), 0)::numeric AS revenue, COUNT(*) FILTER (WHERE status = \'cancelled\')::int AS cancellations, COUNT(*) FILTER (WHERE status = \'served\')::int AS fulfilled, COALESCE(AVG(EXTRACT(EPOCH FROM (updated_at - created_at))) FILTER (WHERE status = \'served\'), 0)::numeric AS "avgFulfillmentSeconds" FROM orders WHERE created_at >= $1::timestamptz AND created_at < $2::timestamptz',
+      'SELECT COUNT(*)::int AS "totalOrders", COALESCE(SUM(total) FILTER (WHERE status NOT IN (\'cancelled\', \'rejected\')), 0)::numeric AS revenue, COUNT(*) FILTER (WHERE status = \'cancelled\')::int AS cancellations, COUNT(*) FILTER (WHERE status = \'served\')::int AS fulfilled, COALESCE(AVG(EXTRACT(EPOCH FROM (updated_at - created_at))) FILTER (WHERE status = \'served\'), 0)::numeric AS "avgFulfillmentSeconds" FROM orders WHERE created_at >= $1::timestamptz AND created_at < $2::timestamptz',
+      params
+    );
+    const daily = await pool.query(
+      `SELECT TO_CHAR(days.day AT TIME ZONE 'Africa/Addis_Ababa', 'YYYY-MM-DD') AS date,
+              COUNT(o.id)::int AS orders,
+              COALESCE(SUM(o.total) FILTER (WHERE o.status NOT IN ('cancelled','rejected')), 0)::numeric AS sales
+       FROM generate_series($1::timestamptz, $2::timestamptz - interval '1 day', interval '1 day') AS days(day)
+       LEFT JOIN orders o ON o.created_at >= days.day AND o.created_at < days.day + interval '1 day'
+       GROUP BY days.day
+       ORDER BY days.day`,
       params
     );
     const top = await pool.query(
@@ -1283,7 +1293,7 @@ app.get('/api/manager/analytics', managerAuth, async (req, res) => {
     );
     res.json({ from, to, ...summary.rows[0], revenue: Number(summary.rows[0].revenue),
       avgFulfillmentSeconds: Math.round(Number(summary.rows[0].avgFulfillmentSeconds)),
-      topItems: top.rows, peakHours: peak.rows,
+      topItems: top.rows, peakHours: peak.rows, dailyTrend: daily.rows.map(row => ({...row, sales:Number(row.sales)})),
       staffPerformance: byStaff.rows.map(row => ({...row, sales:Number(row.sales)})) });
   } catch (error) {
     console.error('Manager analytics error:', error);
