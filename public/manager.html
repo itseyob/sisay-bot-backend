@@ -88,8 +88,8 @@ function selectedPermissions(container){return [...container.querySelectorAll('i
 $('staffRole').addEventListener('change',()=>{
  const role=$('staffRole').value;
  const defaults={
-  waiter:['view_tables','view_orders','update_orders','view_menu'],
-  kitchen_staff:['view_orders','update_orders'],
+  waiter:['view_tables','view_orders','update_orders','view_menu','view_own_performance'],
+  kitchen_staff:['view_orders','update_orders','view_own_performance'],
   supervisor:Object.keys(permissionLabels)
  };
  const allowed=defaults[role]||[];
