@@ -10,7 +10,7 @@
 <section id="loginView" class="login-wrap"><div class="login-card"><div class="brand"><div class="brand-mark">S</div><div><div class="brand-name">Sisay Restaurant</div><div class="eyebrow">Management portal</div></div></div><div class="eyebrow">Manager access / የአስተዳዳሪ መግቢያ</div><label for="managerLanguage" class="sub">Language / ቋንቋ</label><select id="managerLanguage" class="edit-input"><option value="en">English</option><option value="am">አማርኛ</option></select><h1 id="managerWelcome">Welcome back.</h1><p class="sub">Sign in to manage menu names and prices. These changes will appear on the customer menu.</p><form id="loginForm"><div class="field"><label for="password">MANAGER PASSWORD</label><input id="password" type="password" autocomplete="current-password" placeholder="Enter your password" required></div><button class="primary" id="loginButton" type="submit">Sign in to dashboard</button></form><div id="loginError" class="error" role="alert"></div></div></section>
 <main id="dashboard" class="app hidden">
 <nav class="manager-tabs" id="managerTabs" aria-label="Manager sections">
-<button class="manager-tab active" data-tab="overview">Overview</button><button class="manager-tab" data-tab="operations">Operations</button><button class="manager-tab" data-tab="staff">Staff & tables</button><button class="manager-tab" data-tab="reports">Reports</button><button class="manager-tab" data-tab="activity">Activity</button><button class="manager-tab" data-tab="refunds">Refunds</button>
+<button class="manager-tab active" data-tab="overview" data-en="Overview" data-am="አጠቃላይ">Overview</button><button class="manager-tab" data-tab="operations" data-en="Operations" data-am="ኦፕሬሽን">Operations</button><button class="manager-tab" data-tab="staff" data-en="Staff & tables" data-am="ሰራተኞች እና ጠረጴዛዎች">Staff & tables</button><button class="manager-tab" data-tab="reports" data-en="Reports" data-am="ሪፖርቶች">Reports</button><button class="manager-tab" data-tab="activity" data-en="Activity" data-am="እንቅስቃሴ">Activity</button><button class="manager-tab" data-tab="refunds" data-en="Refunds" data-am="ተመላሽ ክፍያ">Refunds</button>
 </nav><header class="topbar"><div class="brand"><div class="brand-mark">S</div><div><div class="brand-name">Sisay Restaurant</div><div class="eyebrow">Manager workspace</div></div></div><div class="top-actions"><select id="managerLanguageTop" class="edit-input" aria-label="Language"><option value="en">English</option><option value="am">አማርኛ</option></select><span class="env">TEST ENVIRONMENT</span><button class="logout" id="logoutButton">Log out ↗</button></div></header>
 <div class="manager-panel" data-panel="overview" >
 <section class="welcome"><div><div class="eyebrow">Menu control center</div><h1>Good day, Manager.</h1><p>Keep your menu accurate, clear, and up to date.</p></div></section>
@@ -77,7 +77,7 @@ function setManagerLanguage(v){
  managerLang=v==='am'?'am':'en';localStorage.setItem('sisay-manager-language',managerLang);
  $('managerLanguage').value=managerLang;$('managerLanguageTop').value=managerLang;document.documentElement.lang=managerLang;
  $('managerWelcome').textContent=managerLang==='am'?'እንኳን ደህና መጡ':'Welcome back.';
- $('loginError').textContent='';
+ $('loginError').textContent='';document.querySelectorAll('.manager-tab[data-en]').forEach(b=>b.textContent=b.dataset[managerLang]);
 }
 $('managerLanguage').value=managerLang;$('managerLanguageTop').value=managerLang;
 $('managerLanguage').addEventListener('change',e=>setManagerLanguage(e.target.value));
