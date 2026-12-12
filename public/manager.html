@@ -33,7 +33,7 @@
 <input class="edit-input" id="staffTempPassword" type="password" autocomplete="new-password" placeholder="Temporary password (10+ chars)">
 <select class="edit-input" id="staffRole"><option value="waiter">Waiter</option><option value="kitchen_staff">Kitchen Staff</option><option value="supervisor">Supervisor</option></select>
 <div style="grid-column:1/-1"><strong>Permissions for this account</strong><div id="newStaffPermissions" class="permission-grid">
-<label><input type="checkbox" value="view_tables" checked> View tables</label><label><input type="checkbox" value="manage_tables"> Manage tables</label><label><input type="checkbox" value="view_orders" checked> View orders</label><label><input type="checkbox" value="update_orders" checked> Update orders</label><label><input type="checkbox" value="view_menu" checked> View menu</label><label><input type="checkbox" value="toggle_menu_availability"> Change menu availability</label><label><input type="checkbox" value="view_basic_analytics"> View basic analytics</label><label><input type="checkbox" value="view_own_performance" checked> View own performance / የራስ አፈጻጸም</label><label><input type="checkbox" value="view_team_performance"> View team performance / የቡድን አፈጻጸም (Supervisor only)</label></div></div><button class="save" id="createStaff">Create account</button>
+<label><input type="checkbox" value="view_tables" checked> View tables</label><label><input type="checkbox" value="manage_tables"> Manage tables</label><label><input type="checkbox" value="view_orders" checked> View orders</label><label><input type="checkbox" value="update_orders" checked> Update orders</label><label><input type="checkbox" value="view_menu" checked> View menu</label><label><input type="checkbox" value="toggle_menu_availability"> Change menu availability</label><label><input type="checkbox" value="view_own_performance" checked> View own performance / የራስ አፈጻጸም</label><label><input type="checkbox" value="view_team_performance"> View team performance / የቡድን አፈጻጸም (Supervisor only)</label></div></div><button class="save" id="createStaff">Create account</button>
 </div><div id="staffMessage" class="message"></div>
 </div>
 <div class="table-wrap"><table class="menu-table" style="min-width:650px"><thead><tr><th>Name / username</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead><tbody id="staffRows"></tbody></table><div id="staffEmpty" class="empty hidden">No staff accounts created yet.</div></div>
@@ -84,7 +84,7 @@ $('managerLanguage').addEventListener('change',e=>setManagerLanguage(e.target.va
 $('managerLanguageTop').addEventListener('change',e=>setManagerLanguage(e.target.value));
 setManagerLanguage(managerLang);
 
-const permissionLabels={view_tables:'View tables',manage_tables:'Manage tables',view_orders:'View orders',update_orders:'Update orders',view_menu:'View menu',toggle_menu_availability:'Change menu availability',view_basic_analytics:'View basic analytics',view_own_performance:'View own performance',view_team_performance:'View team performance'};
+const permissionLabels={view_tables:'View tables',manage_tables:'Manage tables',view_orders:'View orders',update_orders:'Update orders',view_menu:'View menu',toggle_menu_availability:'Change menu availability',view_own_performance:'View own performance',view_team_performance:'View team performance'};
 function selectedPermissions(container){return [...container.querySelectorAll('input[type=checkbox]:checked')].map(x=>x.value)}
 $('staffRole').addEventListener('change',()=>{
  const role=$('staffRole').value;
