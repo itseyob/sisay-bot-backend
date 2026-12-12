@@ -201,8 +201,8 @@ async function initializeDatabase() {
         ELSE '["view_orders","update_orders"]'::jsonb
       END
       WHERE permissions = '[]'::jsonb;
-      UPDATE staff_users SET permissions = permissions || '["view_own_performance"]'::jsonb WHERE NOT permissions ? 'view_own_performance';
-      UPDATE staff_users SET permissions = permissions || '["view_team_performance"]'::jsonb WHERE role = 'supervisor' AND NOT permissions ? 'view_team_performance';
+      UPDATE staff_users SET permissions = permissions || '["view_own_performance"]'::jsonb WHERE NOT (permissions ? 'view_own_performance');
+      UPDATE staff_users SET permissions = permissions || '["view_team_performance"]'::jsonb WHERE role = 'supervisor' AND NOT (permissions ? 'view_team_performance');
 
       ALTER TABLE orders ADD COLUMN IF NOT EXISTS handled_by_staff_id BIGINT REFERENCES staff_users(id) ON DELETE SET NULL;
       ALTER TABLE orders ADD COLUMN IF NOT EXISTS handled_by_staff_name TEXT;
