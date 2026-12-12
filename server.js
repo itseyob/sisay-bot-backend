@@ -238,8 +238,7 @@ async function seedMenu() {
 pool.query('SELECT NOW()')
   .then(() => console.log('✅ PostgreSQL connected successfully'))
   .catch(err => console.error('❌ PostgreSQL connection failed:', err.message));
-app.use(cors());
-app.use(bodyParser.json());
+// CORS and JSON parsing are configured once near the top of this file.
 
 // ========== ENVIRONMENT VARIABLES (set on Render) ==========
 const BOT_TOKEN = process.env.BOT_TOKEN;
