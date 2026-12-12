@@ -126,7 +126,7 @@ hr{border-color:var(--border2)}.menu-row{border-top:1px solid var(--border)}
 #analytics{color:var(--text2)}
 @media(max-width:760px){body{padding:12px}#dashboard>div[style*="display:flex"]{display:flex!important;flex-direction:column!important}#dashboard>div[style*="display:flex"]>.table-card{width:100%;flex:auto!important}}
 
-#dashboard{display:grid;grid-template-columns:220px minmax(0,1fr);gap:20px;max-width:1600px;margin:0 auto}.staff-sidebar{position:sticky;top:14px;align-self:start;min-height:calc(100vh - 28px);padding:16px 10px;background:var(--surface);border:1px solid var(--border);border-radius:20px;display:flex;flex-direction:column;gap:7px}.sidebar-brand{padding:10px 12px 22px;color:var(--earth);letter-spacing:2px}.sidebar-brand span{color:var(--olive)}.staff-nav{width:100%;text-align:left;padding:13px;border:1px solid transparent;border-radius:12px;background:transparent;color:var(--text2);font-weight:700;cursor:pointer}.staff-nav.active{background:var(--earth-ll);border-color:var(--border);color:var(--earth)}.staff-main{min-width:0}.staff-header-actions{display:flex;align-items:center;gap:8px}.staff-header-actions select,#performanceDays{padding:9px;border:1px solid var(--border);border-radius:10px;background:var(--surface);color:var(--text)}.staff-view[hidden]{display:none!important}.performance-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:12px;margin-top:15px}.performance-stat{padding:16px;border-radius:14px;background:var(--earth-ll);border:1px solid var(--border)}.performance-stat span{display:block;color:var(--text2);font-size:12px}.performance-stat strong{display:block;color:var(--olive);font-size:23px;margin-top:7px}.team-performance-list{margin-top:18px;border-top:1px solid var(--border);padding-top:12px}.team-performance-row{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--border)}@media(max-width:850px){#dashboard{grid-template-columns:1fr}.staff-sidebar{position:static;min-height:0;display:flex;flex-direction:row;overflow-x:auto;padding:8px}.sidebar-brand{display:none}.staff-nav{width:auto;flex:0 0 auto;white-space:nowrap;padding:10px}.staff-main{min-width:0}}.language-toggle{display:inline-flex;gap:4px;padding:4px;border:1px solid #c49a3c55;border-radius:12px;background:#c49a3c12}.language-toggle button{border:0;border-radius:8px;padding:8px 12px;background:transparent;color:inherit;font-weight:700;cursor:pointer}.language-toggle button.active{background:#c49a3c;color:#24190d}.dashboard-language{margin-right:8px}.language-toggle button:focus-visible{outline:2px solid currentColor;outline-offset:2px}</style>
+#dashboard{display:none;grid-template-columns:220px minmax(0,1fr);gap:20px;max-width:1600px;margin:0 auto}#dashboard.is-authenticated{display:grid}.staff-sidebar{position:sticky;top:14px;align-self:start;min-height:calc(100vh - 28px);padding:16px 10px;background:var(--surface);border:1px solid var(--border);border-radius:20px;display:flex;flex-direction:column;gap:7px}.sidebar-brand{padding:10px 12px 22px;color:var(--earth);letter-spacing:2px}.sidebar-brand span{color:var(--olive)}.staff-nav{width:100%;text-align:left;padding:13px;border:1px solid transparent;border-radius:12px;background:transparent;color:var(--text2);font-weight:700;cursor:pointer}.staff-nav.active{background:var(--earth-ll);border-color:var(--border);color:var(--earth)}.staff-main{min-width:0}.staff-header-actions{display:flex;align-items:center;gap:8px}.staff-header-actions select,#performanceDays{padding:9px;border:1px solid var(--border);border-radius:10px;background:var(--surface);color:var(--text)}.staff-view[hidden]{display:none!important}.performance-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:12px;margin-top:15px}.performance-stat{padding:16px;border-radius:14px;background:var(--earth-ll);border:1px solid var(--border)}.performance-stat span{display:block;color:var(--text2);font-size:12px}.performance-stat strong{display:block;color:var(--olive);font-size:23px;margin-top:7px}.team-performance-list{margin-top:18px;border-top:1px solid var(--border);padding-top:12px}.team-performance-row{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--border)}@media(max-width:850px){#dashboard{grid-template-columns:1fr}.staff-sidebar{position:static;min-height:0;display:flex;flex-direction:row;overflow-x:auto;padding:8px}.sidebar-brand{display:none}.staff-nav{width:auto;flex:0 0 auto;white-space:nowrap;padding:10px}.staff-main{min-width:0}}.language-toggle{display:inline-flex;gap:4px;padding:4px;border:1px solid #c49a3c55;border-radius:12px;background:#c49a3c12}.language-toggle button{border:0;border-radius:8px;padding:8px 12px;background:transparent;color:inherit;font-weight:700;cursor:pointer}.language-toggle button.active{background:#c49a3c;color:#24190d}.dashboard-language{margin-right:8px}.language-toggle button:focus-visible{outline:2px solid currentColor;outline-offset:2px}</style>
 </head>
 <body>
 <div class="container">
@@ -134,7 +134,7 @@ hr{border-color:var(--border2)}.menu-row{border-top:1px solid var(--border)}
         <div class="staff-login-brand">SISAY GOAT TIBS · TEAM WORKSPACE</div><label>Language / ቋንቋ</label><div class="language-toggle login-language" role="group" aria-label="Choose language"><button type="button" data-staff-language="en">English</button><button type="button" data-staff-language="am">አማርኛ</button></div><select id="loginLanguage" hidden><option value="en">English</option><option value="am">አማርኛ</option></select><h2 id="staffLoginTitle">Staff Login / የሰራተኛ መግቢያ</h2>
         <input id="staffUsername" autocomplete="username" placeholder="Username" required maxlength="50">
         <input type="password" id="staffPassword" autocomplete="current-password" placeholder="Password" required>
-        <button onclick="login()">Login</button>
+        <button id="staffLoginButton" onclick="login()">Login</button>
         <p id="loginError" role="alert"></p>
     </div>
     <div id="passwordChange" class="login-box" style="display:none">
@@ -151,8 +151,8 @@ hr{border-color:var(--border2)}.menu-row{border-top:1px solid var(--border)}
         </div>
         <section class="staff-welcome staff-view" data-view="overview"><div><h2 id="staffWelcome">Welcome to your workspace / ወደ የስራ መድረክዎ እንኳን በደህና መጡ</h2><p class="shift-note">Your work matters. Thank you for being part of the team. / ስራዎ ጠቃሚ ነው። የቡድኑ አካል ስለሆኑ እናመሰግናለን።</p></div><span class="shift-note"><i class="ti ti-refresh"></i> Live updates</span></section>
         <div class="staff-section-grid">
-            <div class="table-card" id="tablesPanel" class="staff-view" data-view="tables"><h3><i class="ti ti-armchair"></i> Tables</h3><div id="tablesGrid" class="grid"></div></div>
-            <div class="table-card" id="ordersPanel" class="staff-view" data-view="orders"><h3><i class="ti ti-receipt"></i> Live Orders / የቀጥታ ትዕዛዞች</h3><div id="ordersList"></div></div>
+            <div class="table-card staff-view" id="tablesPanel" data-view="tables"><h3><i class="ti ti-armchair"></i> Tables</h3><div id="tablesGrid" class="grid"></div></div>
+            <div class="table-card staff-view" id="ordersPanel" data-view="orders"><h3><i class="ti ti-receipt"></i> Live Orders / የቀጥታ ትዕዛዞች</h3><div id="ordersList"></div></div>
         </div>
         <div class="table-card staff-view" data-view="menu" id="menuPanel" style="margin-top:18px">
             <h3><i class="ti ti-tools-kitchen-2"></i> Menu Availability / የምግብ አቅርቦት</h3>
@@ -175,7 +175,7 @@ hr{border-color:var(--border2)}.menu-row{border-top:1px solid var(--border)}
         const username = document.getElementById('staffUsername').value.trim();
         const password = document.getElementById('staffPassword').value;
         const errorBox = document.getElementById('loginError');
-        const loginButton = document.querySelector('#loginDiv button');
+        const loginButton = document.getElementById('staffLoginButton');
         errorBox.textContent = '';
         if (!username || !password) { errorBox.textContent = staffLang === 'am' ? 'እባክዎ የተጠቃሚ ስምና የይለፍ ቃል ያስገቡ።' : 'Enter both your username and password.'; return; }
         loginButton.disabled = true;
@@ -215,7 +215,7 @@ hr{border-color:var(--border2)}.menu-row{border-top:1px solid var(--border)}
         } catch (error) { errorBox.textContent = error.message; }
     }
     function startDashboard(user) {
-        document.getElementById('dashboard').style.display = 'block';
+        document.getElementById('dashboard').classList.add('is-authenticated');
         const displayName = user && user.displayName ? user.displayName : 'Team member';
         const roleLabels = { waiter: 'Waiter', kitchen_staff: 'Kitchen Staff', supervisor: 'Supervisor' };
         const roleLabel = roleLabels[user && user.role] || 'Staff';
@@ -231,7 +231,7 @@ hr{border-color:var(--border2)}.menu-row{border-top:1px solid var(--border)}
         staffToken = '';
         currentStaffUser = null;
         clearInterval(refreshTimer);
-        document.getElementById('dashboard').style.display = 'none';
+        document.getElementById('dashboard').classList.remove('is-authenticated');
         document.getElementById('passwordChange').style.display = 'none';
         document.getElementById('loginDiv').style.display = 'block';
         document.getElementById('staffPassword').value = '';
