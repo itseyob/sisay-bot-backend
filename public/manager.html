@@ -148,7 +148,7 @@ async function loadReports(){
   renderSalesTrend(d.dailyTrend||[]);renderTopItems(d.topItems||[]);setManagerLanguage(managerLang);
  }catch(e){notify(e.message,true)}
 }
-async function loadActivity(){try{const d=await api('/api/manager/activity');$('activityRows').innerHTML=(d.activities||[]).map(x=>'<tr><td>'+new Date(x.createdAt).toLocaleString()+'</td><td>'+esc(x.actorName)+'</td><td>'+esc(x.actorRole)+'</td><td>'+esc(x.action.replaceAll('_',' '))+'</td><td>'+esc(JSON.stringify(x.details||{}))+'</td></tr>').join('')||'<tr><td colspan="5">No activity recorded yet.</td></tr>'};setManagerLanguage(managerLang)catch(e){notify(e.message,true)}}
+async function loadActivity(){try{const d=await api('/api/manager/activity');$('activityRows').innerHTML=(d.activities||[]).map(x=>'<tr><td>'+new Date(x.createdAt).toLocaleString()+'</td><td>'+esc(x.actorName)+'</td><td>'+esc(x.actorRole)+'</td><td>'+esc(x.action.replaceAll('_',' '))+'</td><td>'+esc(JSON.stringify(x.details||{}))+'</td></tr>').join('')||'<tr><td colspan="5">No activity recorded yet.</td></tr>';setManagerLanguage(managerLang)}catch(e){notify(e.message,true)}}
 $('refreshActivity').addEventListener('click',loadActivity);
 $('refreshReports').addEventListener('click',loadReports);
 async function loadRefunds(){
