@@ -86,6 +86,8 @@ const pool = new Pool({
 // Automatically cancel orders that remain pending for more than five minutes.
 async function expirePendingOrders() {
   try {
+    const sessionResult = await pool.query('SELECT session_token FROM table_sessions WHERE table_number = $1 AND (customer_code = $2 OR session_token = $2) AND active = TRUE', [tableNumber, session]);
+    if (!sessionResult.rowCount) return res.status(403).json({ error: 'Table session is not active.' });
     const result = await pool.query(
       `UPDATE orders
        SET status = 'cancelled', updated_at = NOW()
@@ -173,6 +175,9 @@ async function initializeDatabase() {
       CREATE UNIQUE INDEX IF NOT EXISTS idx_staff_users_waiter_code_unique
         ON staff_users(waiter_code) WHERE waiter_code IS NOT NULL;
       ALTER TABLE table_sessions ADD COLUMN IF NOT EXISTS waiter_id BIGINT REFERENCES staff_users(id) ON DELETE SET NULL;
+      ALTER TABLE table_sessions ADD COLUMN IF NOT EXISTS customer_code TEXT;
+      UPDATE table_sessions SET customer_code = SUBSTRING(UPPER(MD5(RANDOM()::text || CLOCK_TIMESTAMP()::text)), 1, 6) WHERE customer_code IS NULL;
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_table_sessions_customer_code_unique ON table_sessions(customer_code);
       ALTER TABLE orders ADD COLUMN IF NOT EXISTS waiter_id BIGINT REFERENCES staff_users(id) ON DELETE SET NULL;
       ALTER TABLE orders ADD COLUMN IF NOT EXISTS waiter_name_snapshot TEXT;
       ALTER TABLE orders ADD COLUMN IF NOT EXISTS waiter_code_snapshot TEXT;
@@ -370,7 +375,7 @@ app.get('/api/validate-session', async (req, res) => {
     const result = await pool.query(
       `SELECT 1 FROM table_sessions
        WHERE table_number = $1
-       AND session_token = $2
+       AND (customer_code = $2 OR session_token = $2)
        AND active = TRUE`,
       [table, session]
     );
@@ -406,10 +411,10 @@ app.post('/api/place-order', async (req, res) => {
 
     // Confirm the table is still active in the database.
     const sessionResult = await client.query(
-      `SELECT ts.waiter_id AS "waiterId", s.display_name AS "waiterName", s.waiter_code AS "waiterCode"
+      `SELECT ts.session_token AS "secureSessionToken", ts.waiter_id AS "waiterId", s.display_name AS "waiterName", s.waiter_code AS "waiterCode"
        FROM table_sessions ts
        LEFT JOIN staff_users s ON s.id = ts.waiter_id AND s.active = TRUE AND s.role = 'waiter'
-       WHERE ts.table_number = $1 AND ts.session_token = $2 AND ts.active = TRUE
+       WHERE ts.table_number = $1 AND (ts.customer_code = $2 OR ts.session_token = $2) AND ts.active = TRUE
        FOR UPDATE OF ts`,
       [tableNumber, session]
     );
@@ -487,7 +492,7 @@ app.post('/api/place-order', async (req, res) => {
           waiter_id, waiter_name_snapshot, waiter_code_snapshot)
        VALUES ($1, $2, $3, $4, $5, 'pending', $6, $7, $8)
        RETURNING id, created_at, updated_at`,
-      [`TMP-${orderToken}`, orderToken, tableNumber, session, total,
+      [`TMP-${orderToken}`, orderToken, tableNumber, assignedWaiter.secureSessionToken, total,
        assignedWaiter.waiterId || null, assignedWaiter.waiterName || null, assignedWaiter.waiterCode || null]
     );
 
@@ -553,10 +558,11 @@ app.get('/api/orders', async (req, res) => {
     if (!isValidTable(table) || !session) return res.status(400).json({ orders: [] });
 
     const active = await pool.query(
-      'SELECT 1 FROM table_sessions WHERE table_number = $1 AND session_token = $2 AND active = TRUE',
+      'SELECT session_token FROM table_sessions WHERE table_number = $1 AND (customer_code = $2 OR session_token = $2) AND active = TRUE',
       [table, session]
     );
     if (!active.rowCount) return res.status(403).json({ orders: [] });
+    const secureSessionToken = active.rows[0].session_token;
 
     const result = await pool.query(
       `SELECT o.id, o.order_number AS "orderNumber", o.table_number AS "table",
@@ -578,7 +584,7 @@ app.get('/api/orders', async (req, res) => {
        GROUP BY o.id
        ORDER BY o.created_at DESC
        LIMIT 50`,
-      [table, session]
+      [table, secureSessionToken]
     );
     res.json({ orders: result.rows });
   } catch (error) {
@@ -604,7 +610,7 @@ app.post('/api/cancel-order/:orderId', async (req, res) => {
          AND status = 'pending'
          AND created_at >= NOW() - INTERVAL '30 seconds'
        RETURNING id`,
-      [orderId, tableNumber, session]
+      [orderId, tableNumber, sessionResult.rows[0].session_token]
     );
 
     if (!result.rowCount) return res.status(400).json({ error: 'Order cannot be cancelled' });
@@ -811,23 +817,25 @@ app.post('/api/admin/activate-table', adminAuth, requireStaffPermission('manage_
     }
 
     const sessionToken = crypto.randomBytes(32).toString('hex').toUpperCase();
+    const customerCode = crypto.randomBytes(4).toString('hex').slice(0, 6).toUpperCase();
 
     await pool.query(
-      `INSERT INTO table_sessions (table_number, session_token, active, updated_at)
-       VALUES ($1, $2, TRUE, NOW())
+      `INSERT INTO table_sessions (table_number, session_token, customer_code, active, updated_at)
+       VALUES ($1, $2, $3, TRUE, NOW())
        ON CONFLICT (table_number)
        DO UPDATE SET
          session_token = EXCLUDED.session_token,
+         customer_code = EXCLUDED.customer_code,
          active = TRUE,
          updated_at = NOW()`,
-      [table, sessionToken]
+      [table, sessionToken, customerCode]
     );
 
     await recordActivity({ staffUser: req.staffUser, action: 'table_activated', details: { table } });
     res.json({
       ok: true,
-      session: sessionToken,
-      qrUrl: `/customer.html?table=${table}&session=${sessionToken}`
+      session: customerCode,
+      qrUrl: `/customer.html?table=${table}&session=${customerCode}`
     });
   } catch (error) {
     console.error('Activate table error:', error);
@@ -861,7 +869,7 @@ app.post('/api/admin/deactivate-table', adminAuth, requireStaffPermission('manag
 app.get('/api/admin/tables', adminAuth, requireStaffPermission('view_tables'), async (req, res) => {
   try {
     const result = await pool.query(
-      'SELECT table_number, session_token, active FROM table_sessions'
+      'SELECT table_number, customer_code, active FROM table_sessions'
     );
 
     const tableStatus = {};
@@ -872,7 +880,7 @@ app.get('/api/admin/tables', adminAuth, requireStaffPermission('view_tables'), a
 
     for (const row of result.rows) {
       tableStatus[row.table_number] = row.active
-        ? { active: true, session: row.session_token }
+        ? { active: true, session: row.customer_code }
         : { active: false };
     }
 
@@ -1028,14 +1036,14 @@ app.patch('/api/manager/menu/:id/availability', managerAuth, async (req, res) =>
 app.get('/api/manager/tables', managerAuth, async (req, res) => {
   try {
     const result = await pool.query(
-      `SELECT ts.table_number, ts.session_token, ts.active, ts.waiter_id AS "waiterId",
+      `SELECT ts.table_number, ts.customer_code, ts.active, ts.waiter_id AS "waiterId",
               s.display_name AS "waiterName", s.waiter_code AS "waiterCode"
        FROM table_sessions ts LEFT JOIN staff_users s ON s.id = ts.waiter_id`
     );
     const tables = {};
     for (let i = 1; i <= 20; i++) tables[i] = { active: false, waiterId: null, waiterName: null, waiterCode: null };
     for (const row of result.rows) tables[row.table_number] = {
-      active: row.active, session: row.active ? row.session_token : null,
+      active: row.active, session: row.active ? row.customer_code : null,
       waiterId: row.waiterId, waiterName: row.waiterName, waiterCode: row.waiterCode
     };
     const waitersResult = await pool.query("SELECT id, display_name AS name, waiter_code AS code FROM staff_users WHERE role = 'waiter' AND active = TRUE AND waiter_code IS NOT NULL ORDER BY display_name");
@@ -1050,9 +1058,10 @@ app.post('/api/manager/tables/:table/activate', managerAuth, async (req, res) =>
     const table = Number(req.params.table);
     if (!isValidTable(table)) return res.status(400).json({ error: 'Invalid table.' });
     const sessionToken = crypto.randomBytes(32).toString('hex').toUpperCase();
-    await pool.query(`INSERT INTO table_sessions (table_number, session_token, active, updated_at) VALUES ($1, $2, TRUE, NOW()) ON CONFLICT (table_number) DO UPDATE SET session_token = EXCLUDED.session_token, active = TRUE, updated_at = NOW()`, [table, sessionToken]);
+    const customerCode = crypto.randomBytes(4).toString('hex').slice(0, 6).toUpperCase();
+    await pool.query(`INSERT INTO table_sessions (table_number, session_token, customer_code, active, updated_at) VALUES ($1, $2, $3, TRUE, NOW()) ON CONFLICT (table_number) DO UPDATE SET session_token = EXCLUDED.session_token, customer_code = EXCLUDED.customer_code, active = TRUE, updated_at = NOW()`, [table, sessionToken, customerCode]);
     await recordActivity({ action: 'table_activated', details: { table } });
-    res.json({ ok: true, session: sessionToken, qrUrl: `/customer.html?table=${table}&session=${sessionToken}` });
+    res.json({ ok: true, session: customerCode, qrUrl: `/customer.html?table=${table}&session=${customerCode}` });
   } catch (error) {
     console.error('Manager activate table error:', error);
     res.status(500).json({ error: 'Could not activate table.' });
