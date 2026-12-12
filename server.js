@@ -1228,7 +1228,1083 @@ app.get('/api/manager/analytics', managerAuth, async (req, res) => {
       'SELECT EXTRACT(HOUR FROM created_at)::int AS hour, COUNT(*)::int AS orders FROM orders WHERE created_at >= $1::timestamptz AND created_at < $2::timestamptz GROUP BY EXTRACT(HOUR FROM created_at) ORDER BY orders DESC LIMIT 3', params
     );
     const byStaff = await pool.query(
+      `WITH handled AS (SELECT DISTINCT actor_staff_id, (details->>'orderId')::bigint AS order_id FROM activity_logs WHERE actor_staff_id IS NOT NULL AND action = 'order_status_changed' AND created_at >= $1::timestamptz AND created_at < $2::timestamptz AND details->>'orderId' ~ '^[0-9]+
+    );
+    res.json({ from, to, ...summary.rows[0], revenue: Number(summary.rows[0].revenue),
+      avgFulfillmentSeconds: Math.round(Number(summary.rows[0].avgFulfillmentSeconds)),
+      topItems: top.rows, peakHours: peak.rows,
+      staffPerformance: byStaff.rows.map(row => ({...row, sales:Number(row.sales)})) });
+  } catch (error) {
+    console.error('Manager analytics error:', error);
+    res.status(500).json({ error: 'Could not load manager reports.' });
+  }
+});
+app.get('/api/manager/activity', managerAuth, async (req, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT id, actor_name AS "actorName", actor_role AS "actorRole",
+              action, details, created_at AS "createdAt"
+       FROM activity_logs ORDER BY created_at DESC LIMIT 200`
+    );
+    res.json({ activities: result.rows });
+  } catch (error) {
+    console.error('Manager activity log error:', error);
+    res.status(500).json({ error: 'Could not load activity history.' });
+  }
+});
+// Manager records cash refunds only. This system does not process electronic payments.
+app.get('/api/manager/refunds', managerAuth, async (req, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT r.id, o.order_number AS "orderNumber", o.table_number AS "table",
+              r.amount, r.reason, r.recorded_by AS "recordedBy", r.created_at AS "createdAt"
+       FROM cash_refunds r JOIN orders o ON o.id = r.order_id
+       ORDER BY r.created_at DESC LIMIT 100`
+    );
+    res.json({ refunds: result.rows });
+  } catch (error) {
+    console.error('Cash refund list error:', error);
+    res.status(500).json({ error: 'Could not load cash refund records.' });
+  }
+});
+app.post('/api/manager/refunds', managerAuth, async (req, res) => {
+  try {
+    const orderId = Number(req.body.orderId);
+    const amount = Number(req.body.amount);
+    const reason = typeof req.body.reason === 'string' ? req.body.reason.trim() : '';
+    const recordedBy = 'Manager';
+    if (!Number.isSafeInteger(orderId) || orderId < 1 || !Number.isFinite(amount) || amount <= 0 || amount > 100000000 || !reason || reason.length > 300) {
+      return res.status(400).json({ error: 'Enter a valid order ID, refund amount and reason.' });
+    }
+    const order = await pool.query('SELECT id, total FROM orders WHERE id = $1', [orderId]);
+    if (!order.rowCount) return res.status(404).json({ error: 'Order not found.' });
+    const already = await pool.query('SELECT COALESCE(SUM(amount), 0)::numeric AS total FROM cash_refunds WHERE order_id = $1', [orderId]);
+    if (Number(already.rows[0].total) + amount > Number(order.rows[0].total)) {
+      return res.status(400).json({ error: 'Total recorded cash refunds cannot exceed the order total.' });
+    }
+    await pool.query(
+      'INSERT INTO cash_refunds (order_id, amount, reason, recorded_by) VALUES ($1, $2, $3, $4)',
+      [orderId, amount, reason, recordedBy]
+    );
+    await recordActivity({ action: 'cash_refund_recorded', details: { orderId, amount, reason, recordedBy } });
+    res.status(201).json({ ok: true });
+  } catch (error) {
+    console.error('Cash refund record error:', error);
+    res.status(500).json({ error: 'Could not record cash refund.' });
+  }
+});
+
+// Manager-only staff account administration. Temporary passwords are shown only once.
+app.get('/api/manager/staff', managerAuth, async (req, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT s.id, s.username, s.display_name AS "displayName", s.role, s.waiter_code AS "waiterCode", s.permissions, s.active, s.created_at AS "createdAt",
+        COALESCE((SELECT json_agg(json_build_object('permission', t.permission, 'expiresAt', t.expires_at) ORDER BY t.expires_at)
+          FROM temporary_staff_permissions t WHERE t.staff_id = s.id AND t.expires_at > NOW()), '[]'::json) AS "temporaryPermissions"
+       FROM staff_users s ORDER BY s.created_at DESC`
+    );
+    res.json({ staff: result.rows });
+  } catch (error) {
+    console.error('Manager staff list error:', error);
+    res.status(500).json({ error: 'Could not load staff accounts.' });
+  }
+});
+app.post('/api/manager/staff', managerAuth, async (req, res) => {
+  try {
+    const username = typeof req.body.username === 'string' ? req.body.username.trim().toLowerCase() : '';
+    const displayName = typeof req.body.displayName === 'string' ? req.body.displayName.trim() : '';
+    const password = typeof req.body.password === 'string' ? req.body.password : '';
+    const role = req.body.role;
+    const permissions = req.body.permissions === undefined ? ROLE_DEFAULT_PERMISSIONS[role] : normalizePermissions(role, req.body.permissions);
+    if (!/^[a-z0-9._-]{3,50}$/.test(username) || !displayName || displayName.length > 100 ||
+        password.length < 10 || password.length > 200 || !STAFF_ROLES.includes(role) ||
+        (req.body.permissions !== undefined && !Array.isArray(req.body.permissions)) || !Array.isArray(permissions)) {
+      return res.status(400).json({ error: 'Enter a valid username, name, role and temporary password of at least 10 characters.' });
+    }
+    const passwordHash = await hashStaffPassword(password);
+    const result = await pool.query(
+      'INSERT INTO staff_users (username, display_name, password_hash, role, permissions, must_change_password) VALUES ($1, $2, $3, $4, $5::jsonb, TRUE) RETURNING id, username, display_name AS "displayName", role, permissions, active',
+      [username, displayName, passwordHash, role, JSON.stringify(permissions)]
+    );
+    if (role === 'waiter') {
+      const waiterCode = `W${String(result.rows[0].id).padStart(2, '0')}`;
+      await pool.query('UPDATE staff_users SET waiter_code = $1 WHERE id = $2', [waiterCode, result.rows[0].id]);
+      result.rows[0].waiterCode = waiterCode;
+    }
+    await recordActivity({ action: 'staff_account_created', details: { staffId: result.rows[0].id, username, role, permissions } });
+    res.status(201).json({ ok: true, staff: result.rows[0] });
+  } catch (error) {
+    if (error.code === '23505') return res.status(409).json({ error: 'That username is already in use.' });
+    console.error('Create staff account error:', error);
+    res.status(500).json({ error: 'Could not create staff account.' });
+  }
+});
+app.patch('/api/manager/staff/:id/waiter-code', managerAuth, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const waiterCode = typeof req.body.waiterCode === 'string' ? req.body.waiterCode.trim().toUpperCase() : '';
+    if (!Number.isSafeInteger(id) || id < 1 || !/^[A-Z0-9]{2,8}$/.test(waiterCode)) {
+      return res.status(400).json({ error: 'Use 2 to 8 letters or numbers for the waiter code.' });
+    }
+    const result = await pool.query(
+      "UPDATE staff_users SET waiter_code = $1, updated_at = NOW() WHERE id = $2 AND role = 'waiter' RETURNING id, display_name",
+      [waiterCode, id]
+    );
+    if (!result.rowCount) return res.status(404).json({ error: 'Waiter account not found.' });
+    await recordActivity({ action: 'waiter_code_changed', details: { staffId: id, waiterCode } });
+    res.json({ ok: true, waiterCode });
+  } catch (error) {
+    if (error.code === '23505') return res.status(409).json({ error: 'That waiter code is already in use.' });
+    console.error('Waiter code update error:', error);
+    res.status(500).json({ error: 'Could not update waiter code.' });
+  }
+});
+app.patch('/api/manager/staff/:id', managerAuth, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const { displayName, role, active } = req.body;
+    const permissions = req.body.permissions === undefined
+      ? (role === undefined ? undefined : ROLE_DEFAULT_PERMISSIONS[role])
+      : normalizePermissions(role || 'waiter', req.body.permissions);
+    if (!Number.isSafeInteger(id) || id < 1 ||
+        (displayName !== undefined && (typeof displayName !== 'string' || !displayName.trim() || displayName.trim().length > 100)) ||
+        (role !== undefined && !STAFF_ROLES.includes(role)) ||
+        (active !== undefined && typeof active !== 'boolean') ||
+        (req.body.permissions !== undefined && !Array.isArray(req.body.permissions))) {
+      return res.status(400).json({ error: 'Invalid staff account changes.' });
+    }
+    const result = await pool.query(
+      "UPDATE staff_users SET display_name = COALESCE($1, display_name), role = COALESCE($2, role), active = COALESCE($3, active), permissions = COALESCE($4::jsonb, permissions), waiter_code = CASE WHEN COALESCE($2, role) = 'waiter' THEN COALESCE(waiter_code, 'W' || LPAD(id::text, 2, '0')) ELSE NULL END, token_version = CASE WHEN $2 IS NOT NULL OR $3 = FALSE OR $4 IS NOT NULL THEN token_version + 1 ELSE token_version END, updated_at = NOW() WHERE id = $5 RETURNING id",
+      [displayName === undefined ? null : displayName.trim(), role === undefined ? null : role, active === undefined ? null : active, permissions === undefined ? null : JSON.stringify(permissions), id]
+    );
+    if (!result.rowCount) return res.status(404).json({ error: 'Staff account not found.' });
+    if (role !== undefined && role !== 'waiter' || active === false) {
+      await pool.query('UPDATE table_sessions SET waiter_id = NULL, updated_at = NOW() WHERE waiter_id = $1', [id]);
+    }
+    await recordActivity({ action: 'staff_account_updated', details: { staffId: id, role: role || null, active: active === undefined ? null : active, permissions: permissions === undefined ? null : permissions } });
+    res.json({ ok: true });
+  } catch (error) {
+    console.error('Update staff account error:', error);
+    res.status(500).json({ error: 'Could not update staff account.' });
+  }
+});
+app.post('/api/manager/staff/:id/temporary-permissions', managerAuth, async (req, res) => {
+  try {
+    const id = Number(req.params.id), permission = req.body.permission, durationHours = Number(req.body.durationHours);
+    const allowedDurations = [4, 8, 12, 24, 168];
+    if (!Number.isSafeInteger(id) || id < 1 || !STAFF_PERMISSION_KEYS.includes(permission) || !allowedDurations.includes(durationHours)) {
+      return res.status(400).json({ error: 'Choose a valid permission and duration.' });
+    }
+    const staff = await pool.query('SELECT id, username FROM staff_users WHERE id = $1 AND active = TRUE', [id]);
+    if (!staff.rowCount) return res.status(404).json({ error: 'Active staff account not found.' });
+    const result = await pool.query(
+      `INSERT INTO temporary_staff_permissions (staff_id, permission, granted_by, expires_at)
+       VALUES ($1, $2, 'Manager', NOW() + ($3::text || ' hours')::interval)
+       ON CONFLICT (staff_id, permission)
+       DO UPDATE SET granted_by = 'Manager', expires_at = EXCLUDED.expires_at, created_at = NOW()
+       RETURNING permission, expires_at AS "expiresAt"`,
+      [id, permission, durationHours]
+    );
+    await recordActivity({ action: 'temporary_staff_permission_granted', details: { staffId: id, username: staff.rows[0].username, permission, durationHours, expiresAt: result.rows[0].expiresAt } });
+    res.status(201).json({ ok: true, temporaryPermission: result.rows[0] });
+  } catch (error) {
+    console.error('Temporary staff permission error:', error);
+    res.status(500).json({ error: 'Could not grant temporary permission.' });
+  }
+});
+app.delete('/api/manager/staff/:id/temporary-permissions/:permission', managerAuth, async (req, res) => {
+  try {
+    const id = Number(req.params.id), permission = req.params.permission;
+    if (!Number.isSafeInteger(id) || id < 1 || !STAFF_PERMISSION_KEYS.includes(permission)) return res.status(400).json({ error: 'Invalid temporary permission.' });
+    const result = await pool.query('DELETE FROM temporary_staff_permissions WHERE staff_id = $1 AND permission = $2 RETURNING permission', [id, permission]);
+    if (!result.rowCount) return res.status(404).json({ error: 'Temporary permission not found.' });
+    await recordActivity({ action: 'temporary_staff_permission_revoked', details: { staffId: id, permission } });
+    res.json({ ok: true });
+  } catch (error) {
+    console.error('Temporary staff permission revocation error:', error);
+    res.status(500).json({ error: 'Could not revoke temporary permission.' });
+  }
+});
+
+app.post('/api/manager/staff/:id/reset-password', managerAuth, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ error: 'Invalid staff account.' });
+    const temporaryPassword = crypto.randomBytes(9).toString('base64url');
+    const passwordHash = await hashStaffPassword(temporaryPassword);
+    const result = await pool.query(
+      'UPDATE staff_users SET password_hash = $1, must_change_password = TRUE, token_version = token_version + 1, updated_at = NOW() WHERE id = $2 RETURNING id',
+      [passwordHash, id]
+    );
+    if (!result.rowCount) return res.status(404).json({ error: 'Staff account not found.' });
+    await recordActivity({ action: 'staff_password_reset', details: { staffId: id } });
+    res.json({ ok: true, temporaryPassword });
+  } catch (error) {
+    console.error('Reset staff password error:', error);
+    res.status(500).json({ error: 'Could not reset staff password.' });
+  }
+});
+
+// Serve static frontend files
+app.use(express.static('public'));
+
+// Redirect root to staff panel
+app.get('/', (req, res) => {
+  res.redirect('/staff.html');
+});
+
+const PORT = process.env.PORT || 3000;
+app.listen(PORT, () => console.log(`🚀 Server running on port ${PORT}`));
+
+       )
+       SELECT COUNT(*)::int AS "handledOrders",
+              COUNT(*) FILTER (WHERE o.status = 'served')::int AS completed,
+              COUNT(*) FILTER (WHERE o.status = 'cancelled')::int AS cancelled,
+              COUNT(*) FILTER (WHERE o.status = 'rejected')::int AS rejected,
+              COALESCE(SUM(o.total) FILTER (WHERE o.status NOT IN ('cancelled','rejected')),0)::numeric AS sales,
+              COALESCE(AVG(EXTRACT(EPOCH FROM (o.updated_at - o.created_at))) FILTER (WHERE o.status = 'served'),0)::numeric AS "avgCompletionSeconds"
+       FROM handled h JOIN orders o ON o.id = h.order_id`,
+      [req.staffUser.id, ownDays]
+    );
+    let team = [];
+    if (canViewTeam) {
+      const result = await pool.query(
+        `SELECT COALESCE(handled_by_staff_name, s.display_name, 'Unknown') AS name,
+                COUNT(*)::int AS "handledOrders",
+                COUNT(*) FILTER (WHERE o.status = 'served')::int AS completed,
+                COUNT(*) FILTER (WHERE o.status IN ('cancelled','rejected'))::int AS cancelled,
+                COALESCE(SUM(o.total) FILTER (WHERE o.status NOT IN ('cancelled','rejected')),0)::numeric AS sales
+         FROM orders o LEFT JOIN staff_users s ON s.id = o.handled_by_staff_id
+         WHERE o.handled_by_staff_id IS NOT NULL AND o.created_at >= NOW() - ($1::int * INTERVAL '1 day')
+         GROUP BY o.handled_by_staff_id, handled_by_staff_name, s.display_name
+         ORDER BY "handledOrders" DESC`,
+        [days]
+      );
+      team = result.rows.map(row => ({ ...row, sales: Number(row.sales) }));
+    }
+    const row = own.rows[0];
+    res.json({
+      days, maxDays, role: req.staffUser.role,
+      own: { ...row, sales: Number(row.sales), avgCompletionSeconds: Math.round(Number(row.avgCompletionSeconds)) },
+      team
+    });
+  } catch (error) {
+    console.error('Staff performance error:', error);
+    res.status(500).json({ error: 'Could not load performance statistics.' });
+  }
+});
+
+app.get('/api/manager/analytics', managerAuth, async (req, res) => {
+  try {
+    const validDate = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value + 'T00:00:00Z'));
+    const today = new Date().toISOString().slice(0,10);
+    const from = validDate(req.query.from) ? req.query.from : new Date(Date.now() - 29 * 86400000).toISOString().slice(0,10);
+    const to = validDate(req.query.to) ? req.query.to : today;
+    if (from > to || to > today) return res.status(400).json({ error: 'Choose a valid date range ending today or earlier.' });
+    const fromTs = from + 'T00:00:00Z';
+    const toTs = new Date(Date.parse(to + 'T00:00:00Z') + 86400000).toISOString();
+    const params = [fromTs, toTs];
+    const summary = await pool.query(
+      'SELECT COUNT(*) FILTER (WHERE status <> \'cancelled\')::int AS "todayOrders", COALESCE(SUM(total) FILTER (WHERE status NOT IN (\'cancelled\', \'rejected\')), 0)::numeric AS revenue, COUNT(*) FILTER (WHERE status = \'cancelled\')::int AS cancellations, COUNT(*) FILTER (WHERE status = \'served\')::int AS fulfilled, COALESCE(AVG(EXTRACT(EPOCH FROM (updated_at - created_at))) FILTER (WHERE status = \'served\'), 0)::numeric AS "avgFulfillmentSeconds" FROM orders WHERE created_at >= $1::timestamptz AND created_at < $2::timestamptz',
+      params
+    );
+    const top = await pool.query(
+      'SELECT oi.item_name AS name, SUM(oi.quantity)::int AS quantity FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE o.created_at >= $1::timestamptz AND o.created_at < $2::timestamptz AND o.status NOT IN (\'cancelled\', \'rejected\') GROUP BY oi.item_name ORDER BY quantity DESC LIMIT 5', params
+    );
+    const peak = await pool.query(
+      'SELECT EXTRACT(HOUR FROM created_at)::int AS hour, COUNT(*)::int AS orders FROM orders WHERE created_at >= $1::timestamptz AND created_at < $2::timestamptz GROUP BY EXTRACT(HOUR FROM created_at) ORDER BY orders DESC LIMIT 3', params
+    );
+    const byStaff = await pool.query(
       'SELECT COALESCE(handled_by_staff_name, \'Not assigned\') AS name, COUNT(*)::int AS orders, COALESCE(SUM(total) FILTER (WHERE status NOT IN (\'cancelled\',\'rejected\')),0)::numeric AS sales FROM orders WHERE created_at >= $1::timestamptz AND created_at < $2::timestamptz GROUP BY handled_by_staff_name ORDER BY orders DESC LIMIT 100', params
+    );
+    res.json({ from, to, ...summary.rows[0], revenue: Number(summary.rows[0].revenue),
+      avgFulfillmentSeconds: Math.round(Number(summary.rows[0].avgFulfillmentSeconds)),
+      topItems: top.rows, peakHours: peak.rows,
+      staffPerformance: byStaff.rows.map(row => ({...row, sales:Number(row.sales)})) });
+  } catch (error) {
+    console.error('Manager analytics error:', error);
+    res.status(500).json({ error: 'Could not load manager reports.' });
+  }
+});
+app.get('/api/manager/activity', managerAuth, async (req, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT id, actor_name AS "actorName", actor_role AS "actorRole",
+              action, details, created_at AS "createdAt"
+       FROM activity_logs ORDER BY created_at DESC LIMIT 200`
+    );
+    res.json({ activities: result.rows });
+  } catch (error) {
+    console.error('Manager activity log error:', error);
+    res.status(500).json({ error: 'Could not load activity history.' });
+  }
+});
+// Manager records cash refunds only. This system does not process electronic payments.
+app.get('/api/manager/refunds', managerAuth, async (req, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT r.id, o.order_number AS "orderNumber", o.table_number AS "table",
+              r.amount, r.reason, r.recorded_by AS "recordedBy", r.created_at AS "createdAt"
+       FROM cash_refunds r JOIN orders o ON o.id = r.order_id
+       ORDER BY r.created_at DESC LIMIT 100`
+    );
+    res.json({ refunds: result.rows });
+  } catch (error) {
+    console.error('Cash refund list error:', error);
+    res.status(500).json({ error: 'Could not load cash refund records.' });
+  }
+});
+app.post('/api/manager/refunds', managerAuth, async (req, res) => {
+  try {
+    const orderId = Number(req.body.orderId);
+    const amount = Number(req.body.amount);
+    const reason = typeof req.body.reason === 'string' ? req.body.reason.trim() : '';
+    const recordedBy = 'Manager';
+    if (!Number.isSafeInteger(orderId) || orderId < 1 || !Number.isFinite(amount) || amount <= 0 || amount > 100000000 || !reason || reason.length > 300) {
+      return res.status(400).json({ error: 'Enter a valid order ID, refund amount and reason.' });
+    }
+    const order = await pool.query('SELECT id, total FROM orders WHERE id = $1', [orderId]);
+    if (!order.rowCount) return res.status(404).json({ error: 'Order not found.' });
+    const already = await pool.query('SELECT COALESCE(SUM(amount), 0)::numeric AS total FROM cash_refunds WHERE order_id = $1', [orderId]);
+    if (Number(already.rows[0].total) + amount > Number(order.rows[0].total)) {
+      return res.status(400).json({ error: 'Total recorded cash refunds cannot exceed the order total.' });
+    }
+    await pool.query(
+      'INSERT INTO cash_refunds (order_id, amount, reason, recorded_by) VALUES ($1, $2, $3, $4)',
+      [orderId, amount, reason, recordedBy]
+    );
+    await recordActivity({ action: 'cash_refund_recorded', details: { orderId, amount, reason, recordedBy } });
+    res.status(201).json({ ok: true });
+  } catch (error) {
+    console.error('Cash refund record error:', error);
+    res.status(500).json({ error: 'Could not record cash refund.' });
+  }
+});
+
+// Manager-only staff account administration. Temporary passwords are shown only once.
+app.get('/api/manager/staff', managerAuth, async (req, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT s.id, s.username, s.display_name AS "displayName", s.role, s.waiter_code AS "waiterCode", s.permissions, s.active, s.created_at AS "createdAt",
+        COALESCE((SELECT json_agg(json_build_object('permission', t.permission, 'expiresAt', t.expires_at) ORDER BY t.expires_at)
+          FROM temporary_staff_permissions t WHERE t.staff_id = s.id AND t.expires_at > NOW()), '[]'::json) AS "temporaryPermissions"
+       FROM staff_users s ORDER BY s.created_at DESC`
+    );
+    res.json({ staff: result.rows });
+  } catch (error) {
+    console.error('Manager staff list error:', error);
+    res.status(500).json({ error: 'Could not load staff accounts.' });
+  }
+});
+app.post('/api/manager/staff', managerAuth, async (req, res) => {
+  try {
+    const username = typeof req.body.username === 'string' ? req.body.username.trim().toLowerCase() : '';
+    const displayName = typeof req.body.displayName === 'string' ? req.body.displayName.trim() : '';
+    const password = typeof req.body.password === 'string' ? req.body.password : '';
+    const role = req.body.role;
+    const permissions = req.body.permissions === undefined ? ROLE_DEFAULT_PERMISSIONS[role] : normalizePermissions(role, req.body.permissions);
+    if (!/^[a-z0-9._-]{3,50}$/.test(username) || !displayName || displayName.length > 100 ||
+        password.length < 10 || password.length > 200 || !STAFF_ROLES.includes(role) ||
+        (req.body.permissions !== undefined && !Array.isArray(req.body.permissions)) || !Array.isArray(permissions)) {
+      return res.status(400).json({ error: 'Enter a valid username, name, role and temporary password of at least 10 characters.' });
+    }
+    const passwordHash = await hashStaffPassword(password);
+    const result = await pool.query(
+      'INSERT INTO staff_users (username, display_name, password_hash, role, permissions, must_change_password) VALUES ($1, $2, $3, $4, $5::jsonb, TRUE) RETURNING id, username, display_name AS "displayName", role, permissions, active',
+      [username, displayName, passwordHash, role, JSON.stringify(permissions)]
+    );
+    if (role === 'waiter') {
+      const waiterCode = `W${String(result.rows[0].id).padStart(2, '0')}`;
+      await pool.query('UPDATE staff_users SET waiter_code = $1 WHERE id = $2', [waiterCode, result.rows[0].id]);
+      result.rows[0].waiterCode = waiterCode;
+    }
+    await recordActivity({ action: 'staff_account_created', details: { staffId: result.rows[0].id, username, role, permissions } });
+    res.status(201).json({ ok: true, staff: result.rows[0] });
+  } catch (error) {
+    if (error.code === '23505') return res.status(409).json({ error: 'That username is already in use.' });
+    console.error('Create staff account error:', error);
+    res.status(500).json({ error: 'Could not create staff account.' });
+  }
+});
+app.patch('/api/manager/staff/:id/waiter-code', managerAuth, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const waiterCode = typeof req.body.waiterCode === 'string' ? req.body.waiterCode.trim().toUpperCase() : '';
+    if (!Number.isSafeInteger(id) || id < 1 || !/^[A-Z0-9]{2,8}$/.test(waiterCode)) {
+      return res.status(400).json({ error: 'Use 2 to 8 letters or numbers for the waiter code.' });
+    }
+    const result = await pool.query(
+      "UPDATE staff_users SET waiter_code = $1, updated_at = NOW() WHERE id = $2 AND role = 'waiter' RETURNING id, display_name",
+      [waiterCode, id]
+    );
+    if (!result.rowCount) return res.status(404).json({ error: 'Waiter account not found.' });
+    await recordActivity({ action: 'waiter_code_changed', details: { staffId: id, waiterCode } });
+    res.json({ ok: true, waiterCode });
+  } catch (error) {
+    if (error.code === '23505') return res.status(409).json({ error: 'That waiter code is already in use.' });
+    console.error('Waiter code update error:', error);
+    res.status(500).json({ error: 'Could not update waiter code.' });
+  }
+});
+app.patch('/api/manager/staff/:id', managerAuth, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const { displayName, role, active } = req.body;
+    const permissions = req.body.permissions === undefined
+      ? (role === undefined ? undefined : ROLE_DEFAULT_PERMISSIONS[role])
+      : normalizePermissions(role || 'waiter', req.body.permissions);
+    if (!Number.isSafeInteger(id) || id < 1 ||
+        (displayName !== undefined && (typeof displayName !== 'string' || !displayName.trim() || displayName.trim().length > 100)) ||
+        (role !== undefined && !STAFF_ROLES.includes(role)) ||
+        (active !== undefined && typeof active !== 'boolean') ||
+        (req.body.permissions !== undefined && !Array.isArray(req.body.permissions))) {
+      return res.status(400).json({ error: 'Invalid staff account changes.' });
+    }
+    const result = await pool.query(
+      "UPDATE staff_users SET display_name = COALESCE($1, display_name), role = COALESCE($2, role), active = COALESCE($3, active), permissions = COALESCE($4::jsonb, permissions), waiter_code = CASE WHEN COALESCE($2, role) = 'waiter' THEN COALESCE(waiter_code, 'W' || LPAD(id::text, 2, '0')) ELSE NULL END, token_version = CASE WHEN $2 IS NOT NULL OR $3 = FALSE OR $4 IS NOT NULL THEN token_version + 1 ELSE token_version END, updated_at = NOW() WHERE id = $5 RETURNING id",
+      [displayName === undefined ? null : displayName.trim(), role === undefined ? null : role, active === undefined ? null : active, permissions === undefined ? null : JSON.stringify(permissions), id]
+    );
+    if (!result.rowCount) return res.status(404).json({ error: 'Staff account not found.' });
+    if (role !== undefined && role !== 'waiter' || active === false) {
+      await pool.query('UPDATE table_sessions SET waiter_id = NULL, updated_at = NOW() WHERE waiter_id = $1', [id]);
+    }
+    await recordActivity({ action: 'staff_account_updated', details: { staffId: id, role: role || null, active: active === undefined ? null : active, permissions: permissions === undefined ? null : permissions } });
+    res.json({ ok: true });
+  } catch (error) {
+    console.error('Update staff account error:', error);
+    res.status(500).json({ error: 'Could not update staff account.' });
+  }
+});
+app.post('/api/manager/staff/:id/temporary-permissions', managerAuth, async (req, res) => {
+  try {
+    const id = Number(req.params.id), permission = req.body.permission, durationHours = Number(req.body.durationHours);
+    const allowedDurations = [4, 8, 12, 24, 168];
+    if (!Number.isSafeInteger(id) || id < 1 || !STAFF_PERMISSION_KEYS.includes(permission) || !allowedDurations.includes(durationHours)) {
+      return res.status(400).json({ error: 'Choose a valid permission and duration.' });
+    }
+    const staff = await pool.query('SELECT id, username FROM staff_users WHERE id = $1 AND active = TRUE', [id]);
+    if (!staff.rowCount) return res.status(404).json({ error: 'Active staff account not found.' });
+    const result = await pool.query(
+      `INSERT INTO temporary_staff_permissions (staff_id, permission, granted_by, expires_at)
+       VALUES ($1, $2, 'Manager', NOW() + ($3::text || ' hours')::interval)
+       ON CONFLICT (staff_id, permission)
+       DO UPDATE SET granted_by = 'Manager', expires_at = EXCLUDED.expires_at, created_at = NOW()
+       RETURNING permission, expires_at AS "expiresAt"`,
+      [id, permission, durationHours]
+    );
+    await recordActivity({ action: 'temporary_staff_permission_granted', details: { staffId: id, username: staff.rows[0].username, permission, durationHours, expiresAt: result.rows[0].expiresAt } });
+    res.status(201).json({ ok: true, temporaryPermission: result.rows[0] });
+  } catch (error) {
+    console.error('Temporary staff permission error:', error);
+    res.status(500).json({ error: 'Could not grant temporary permission.' });
+  }
+});
+app.delete('/api/manager/staff/:id/temporary-permissions/:permission', managerAuth, async (req, res) => {
+  try {
+    const id = Number(req.params.id), permission = req.params.permission;
+    if (!Number.isSafeInteger(id) || id < 1 || !STAFF_PERMISSION_KEYS.includes(permission)) return res.status(400).json({ error: 'Invalid temporary permission.' });
+    const result = await pool.query('DELETE FROM temporary_staff_permissions WHERE staff_id = $1 AND permission = $2 RETURNING permission', [id, permission]);
+    if (!result.rowCount) return res.status(404).json({ error: 'Temporary permission not found.' });
+    await recordActivity({ action: 'temporary_staff_permission_revoked', details: { staffId: id, permission } });
+    res.json({ ok: true });
+  } catch (error) {
+    console.error('Temporary staff permission revocation error:', error);
+    res.status(500).json({ error: 'Could not revoke temporary permission.' });
+  }
+});
+
+app.post('/api/manager/staff/:id/reset-password', managerAuth, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ error: 'Invalid staff account.' });
+    const temporaryPassword = crypto.randomBytes(9).toString('base64url');
+    const passwordHash = await hashStaffPassword(temporaryPassword);
+    const result = await pool.query(
+      'UPDATE staff_users SET password_hash = $1, must_change_password = TRUE, token_version = token_version + 1, updated_at = NOW() WHERE id = $2 RETURNING id',
+      [passwordHash, id]
+    );
+    if (!result.rowCount) return res.status(404).json({ error: 'Staff account not found.' });
+    await recordActivity({ action: 'staff_password_reset', details: { staffId: id } });
+    res.json({ ok: true, temporaryPassword });
+  } catch (error) {
+    console.error('Reset staff password error:', error);
+    res.status(500).json({ error: 'Could not reset staff password.' });
+  }
+});
+
+// Serve static frontend files
+app.use(express.static('public'));
+
+// Redirect root to staff panel
+app.get('/', (req, res) => {
+  res.redirect('/staff.html');
+});
+
+const PORT = process.env.PORT || 3000;
+app.listen(PORT, () => console.log(`🚀 Server running on port ${PORT}`));
+
+        )
+        SELECT s.display_name AS name,
+               COUNT(*)::int AS "handledOrders",
+               COUNT(*) FILTER (WHERE o.status = 'served')::int AS completed,
+               COUNT(*) FILTER (WHERE o.status IN ('cancelled','rejected'))::int AS cancelled,
+               COALESCE(SUM(o.total) FILTER (WHERE o.status NOT IN ('cancelled','rejected')),0)::numeric AS sales
+        FROM handled h JOIN orders o ON o.id = h.order_id
+        JOIN staff_users s ON s.id = h.actor_staff_id
+        GROUP BY h.actor_staff_id, s.display_name
+        ORDER BY "handledOrders" DESC`,
+        [days]
+      );
+      team = result.rows.map(row => ({ ...row, sales: Number(row.sales) }));
+    }
+    const row = own.rows[0];
+    res.json({
+      days, maxDays, role: req.staffUser.role,
+      own: { ...row, sales: Number(row.sales), avgCompletionSeconds: Math.round(Number(row.avgCompletionSeconds)) },
+      team
+    });
+  } catch (error) {
+    console.error('Staff performance error:', error);
+    res.status(500).json({ error: 'Could not load performance statistics.' });
+  }
+});
+
+app.get('/api/manager/analytics', managerAuth, async (req, res) => {
+  try {
+    const validDate = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value + 'T00:00:00Z'));
+    const today = new Date().toISOString().slice(0,10);
+    const from = validDate(req.query.from) ? req.query.from : new Date(Date.now() - 29 * 86400000).toISOString().slice(0,10);
+    const to = validDate(req.query.to) ? req.query.to : today;
+    if (from > to || to > today) return res.status(400).json({ error: 'Choose a valid date range ending today or earlier.' });
+    const fromTs = from + 'T00:00:00Z';
+    const toTs = new Date(Date.parse(to + 'T00:00:00Z') + 86400000).toISOString();
+    const params = [fromTs, toTs];
+    const summary = await pool.query(
+      'SELECT COUNT(*) FILTER (WHERE status <> \'cancelled\')::int AS "todayOrders", COALESCE(SUM(total) FILTER (WHERE status NOT IN (\'cancelled\', \'rejected\')), 0)::numeric AS revenue, COUNT(*) FILTER (WHERE status = \'cancelled\')::int AS cancellations, COUNT(*) FILTER (WHERE status = \'served\')::int AS fulfilled, COALESCE(AVG(EXTRACT(EPOCH FROM (updated_at - created_at))) FILTER (WHERE status = \'served\'), 0)::numeric AS "avgFulfillmentSeconds" FROM orders WHERE created_at >= $1::timestamptz AND created_at < $2::timestamptz',
+      params
+    );
+    const top = await pool.query(
+      'SELECT oi.item_name AS name, SUM(oi.quantity)::int AS quantity FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE o.created_at >= $1::timestamptz AND o.created_at < $2::timestamptz AND o.status NOT IN (\'cancelled\', \'rejected\') GROUP BY oi.item_name ORDER BY quantity DESC LIMIT 5', params
+    );
+    const peak = await pool.query(
+      'SELECT EXTRACT(HOUR FROM created_at)::int AS hour, COUNT(*)::int AS orders FROM orders WHERE created_at >= $1::timestamptz AND created_at < $2::timestamptz GROUP BY EXTRACT(HOUR FROM created_at) ORDER BY orders DESC LIMIT 3', params
+    );
+    const byStaff = await pool.query(
+      'SELECT COALESCE(handled_by_staff_name, \'Not assigned\') AS name, COUNT(*)::int AS orders, COALESCE(SUM(total) FILTER (WHERE status NOT IN (\'cancelled\',\'rejected\')),0)::numeric AS sales FROM orders WHERE created_at >= $1::timestamptz AND created_at < $2::timestamptz GROUP BY handled_by_staff_name ORDER BY orders DESC LIMIT 100', params
+    );
+    res.json({ from, to, ...summary.rows[0], revenue: Number(summary.rows[0].revenue),
+      avgFulfillmentSeconds: Math.round(Number(summary.rows[0].avgFulfillmentSeconds)),
+      topItems: top.rows, peakHours: peak.rows,
+      staffPerformance: byStaff.rows.map(row => ({...row, sales:Number(row.sales)})) });
+  } catch (error) {
+    console.error('Manager analytics error:', error);
+    res.status(500).json({ error: 'Could not load manager reports.' });
+  }
+});
+app.get('/api/manager/activity', managerAuth, async (req, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT id, actor_name AS "actorName", actor_role AS "actorRole",
+              action, details, created_at AS "createdAt"
+       FROM activity_logs ORDER BY created_at DESC LIMIT 200`
+    );
+    res.json({ activities: result.rows });
+  } catch (error) {
+    console.error('Manager activity log error:', error);
+    res.status(500).json({ error: 'Could not load activity history.' });
+  }
+});
+// Manager records cash refunds only. This system does not process electronic payments.
+app.get('/api/manager/refunds', managerAuth, async (req, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT r.id, o.order_number AS "orderNumber", o.table_number AS "table",
+              r.amount, r.reason, r.recorded_by AS "recordedBy", r.created_at AS "createdAt"
+       FROM cash_refunds r JOIN orders o ON o.id = r.order_id
+       ORDER BY r.created_at DESC LIMIT 100`
+    );
+    res.json({ refunds: result.rows });
+  } catch (error) {
+    console.error('Cash refund list error:', error);
+    res.status(500).json({ error: 'Could not load cash refund records.' });
+  }
+});
+app.post('/api/manager/refunds', managerAuth, async (req, res) => {
+  try {
+    const orderId = Number(req.body.orderId);
+    const amount = Number(req.body.amount);
+    const reason = typeof req.body.reason === 'string' ? req.body.reason.trim() : '';
+    const recordedBy = 'Manager';
+    if (!Number.isSafeInteger(orderId) || orderId < 1 || !Number.isFinite(amount) || amount <= 0 || amount > 100000000 || !reason || reason.length > 300) {
+      return res.status(400).json({ error: 'Enter a valid order ID, refund amount and reason.' });
+    }
+    const order = await pool.query('SELECT id, total FROM orders WHERE id = $1', [orderId]);
+    if (!order.rowCount) return res.status(404).json({ error: 'Order not found.' });
+    const already = await pool.query('SELECT COALESCE(SUM(amount), 0)::numeric AS total FROM cash_refunds WHERE order_id = $1', [orderId]);
+    if (Number(already.rows[0].total) + amount > Number(order.rows[0].total)) {
+      return res.status(400).json({ error: 'Total recorded cash refunds cannot exceed the order total.' });
+    }
+    await pool.query(
+      'INSERT INTO cash_refunds (order_id, amount, reason, recorded_by) VALUES ($1, $2, $3, $4)',
+      [orderId, amount, reason, recordedBy]
+    );
+    await recordActivity({ action: 'cash_refund_recorded', details: { orderId, amount, reason, recordedBy } });
+    res.status(201).json({ ok: true });
+  } catch (error) {
+    console.error('Cash refund record error:', error);
+    res.status(500).json({ error: 'Could not record cash refund.' });
+  }
+});
+
+// Manager-only staff account administration. Temporary passwords are shown only once.
+app.get('/api/manager/staff', managerAuth, async (req, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT s.id, s.username, s.display_name AS "displayName", s.role, s.waiter_code AS "waiterCode", s.permissions, s.active, s.created_at AS "createdAt",
+        COALESCE((SELECT json_agg(json_build_object('permission', t.permission, 'expiresAt', t.expires_at) ORDER BY t.expires_at)
+          FROM temporary_staff_permissions t WHERE t.staff_id = s.id AND t.expires_at > NOW()), '[]'::json) AS "temporaryPermissions"
+       FROM staff_users s ORDER BY s.created_at DESC`
+    );
+    res.json({ staff: result.rows });
+  } catch (error) {
+    console.error('Manager staff list error:', error);
+    res.status(500).json({ error: 'Could not load staff accounts.' });
+  }
+});
+app.post('/api/manager/staff', managerAuth, async (req, res) => {
+  try {
+    const username = typeof req.body.username === 'string' ? req.body.username.trim().toLowerCase() : '';
+    const displayName = typeof req.body.displayName === 'string' ? req.body.displayName.trim() : '';
+    const password = typeof req.body.password === 'string' ? req.body.password : '';
+    const role = req.body.role;
+    const permissions = req.body.permissions === undefined ? ROLE_DEFAULT_PERMISSIONS[role] : normalizePermissions(role, req.body.permissions);
+    if (!/^[a-z0-9._-]{3,50}$/.test(username) || !displayName || displayName.length > 100 ||
+        password.length < 10 || password.length > 200 || !STAFF_ROLES.includes(role) ||
+        (req.body.permissions !== undefined && !Array.isArray(req.body.permissions)) || !Array.isArray(permissions)) {
+      return res.status(400).json({ error: 'Enter a valid username, name, role and temporary password of at least 10 characters.' });
+    }
+    const passwordHash = await hashStaffPassword(password);
+    const result = await pool.query(
+      'INSERT INTO staff_users (username, display_name, password_hash, role, permissions, must_change_password) VALUES ($1, $2, $3, $4, $5::jsonb, TRUE) RETURNING id, username, display_name AS "displayName", role, permissions, active',
+      [username, displayName, passwordHash, role, JSON.stringify(permissions)]
+    );
+    if (role === 'waiter') {
+      const waiterCode = `W${String(result.rows[0].id).padStart(2, '0')}`;
+      await pool.query('UPDATE staff_users SET waiter_code = $1 WHERE id = $2', [waiterCode, result.rows[0].id]);
+      result.rows[0].waiterCode = waiterCode;
+    }
+    await recordActivity({ action: 'staff_account_created', details: { staffId: result.rows[0].id, username, role, permissions } });
+    res.status(201).json({ ok: true, staff: result.rows[0] });
+  } catch (error) {
+    if (error.code === '23505') return res.status(409).json({ error: 'That username is already in use.' });
+    console.error('Create staff account error:', error);
+    res.status(500).json({ error: 'Could not create staff account.' });
+  }
+});
+app.patch('/api/manager/staff/:id/waiter-code', managerAuth, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const waiterCode = typeof req.body.waiterCode === 'string' ? req.body.waiterCode.trim().toUpperCase() : '';
+    if (!Number.isSafeInteger(id) || id < 1 || !/^[A-Z0-9]{2,8}$/.test(waiterCode)) {
+      return res.status(400).json({ error: 'Use 2 to 8 letters or numbers for the waiter code.' });
+    }
+    const result = await pool.query(
+      "UPDATE staff_users SET waiter_code = $1, updated_at = NOW() WHERE id = $2 AND role = 'waiter' RETURNING id, display_name",
+      [waiterCode, id]
+    );
+    if (!result.rowCount) return res.status(404).json({ error: 'Waiter account not found.' });
+    await recordActivity({ action: 'waiter_code_changed', details: { staffId: id, waiterCode } });
+    res.json({ ok: true, waiterCode });
+  } catch (error) {
+    if (error.code === '23505') return res.status(409).json({ error: 'That waiter code is already in use.' });
+    console.error('Waiter code update error:', error);
+    res.status(500).json({ error: 'Could not update waiter code.' });
+  }
+});
+app.patch('/api/manager/staff/:id', managerAuth, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const { displayName, role, active } = req.body;
+    const permissions = req.body.permissions === undefined
+      ? (role === undefined ? undefined : ROLE_DEFAULT_PERMISSIONS[role])
+      : normalizePermissions(role || 'waiter', req.body.permissions);
+    if (!Number.isSafeInteger(id) || id < 1 ||
+        (displayName !== undefined && (typeof displayName !== 'string' || !displayName.trim() || displayName.trim().length > 100)) ||
+        (role !== undefined && !STAFF_ROLES.includes(role)) ||
+        (active !== undefined && typeof active !== 'boolean') ||
+        (req.body.permissions !== undefined && !Array.isArray(req.body.permissions))) {
+      return res.status(400).json({ error: 'Invalid staff account changes.' });
+    }
+    const result = await pool.query(
+      "UPDATE staff_users SET display_name = COALESCE($1, display_name), role = COALESCE($2, role), active = COALESCE($3, active), permissions = COALESCE($4::jsonb, permissions), waiter_code = CASE WHEN COALESCE($2, role) = 'waiter' THEN COALESCE(waiter_code, 'W' || LPAD(id::text, 2, '0')) ELSE NULL END, token_version = CASE WHEN $2 IS NOT NULL OR $3 = FALSE OR $4 IS NOT NULL THEN token_version + 1 ELSE token_version END, updated_at = NOW() WHERE id = $5 RETURNING id",
+      [displayName === undefined ? null : displayName.trim(), role === undefined ? null : role, active === undefined ? null : active, permissions === undefined ? null : JSON.stringify(permissions), id]
+    );
+    if (!result.rowCount) return res.status(404).json({ error: 'Staff account not found.' });
+    if (role !== undefined && role !== 'waiter' || active === false) {
+      await pool.query('UPDATE table_sessions SET waiter_id = NULL, updated_at = NOW() WHERE waiter_id = $1', [id]);
+    }
+    await recordActivity({ action: 'staff_account_updated', details: { staffId: id, role: role || null, active: active === undefined ? null : active, permissions: permissions === undefined ? null : permissions } });
+    res.json({ ok: true });
+  } catch (error) {
+    console.error('Update staff account error:', error);
+    res.status(500).json({ error: 'Could not update staff account.' });
+  }
+});
+app.post('/api/manager/staff/:id/temporary-permissions', managerAuth, async (req, res) => {
+  try {
+    const id = Number(req.params.id), permission = req.body.permission, durationHours = Number(req.body.durationHours);
+    const allowedDurations = [4, 8, 12, 24, 168];
+    if (!Number.isSafeInteger(id) || id < 1 || !STAFF_PERMISSION_KEYS.includes(permission) || !allowedDurations.includes(durationHours)) {
+      return res.status(400).json({ error: 'Choose a valid permission and duration.' });
+    }
+    const staff = await pool.query('SELECT id, username FROM staff_users WHERE id = $1 AND active = TRUE', [id]);
+    if (!staff.rowCount) return res.status(404).json({ error: 'Active staff account not found.' });
+    const result = await pool.query(
+      `INSERT INTO temporary_staff_permissions (staff_id, permission, granted_by, expires_at)
+       VALUES ($1, $2, 'Manager', NOW() + ($3::text || ' hours')::interval)
+       ON CONFLICT (staff_id, permission)
+       DO UPDATE SET granted_by = 'Manager', expires_at = EXCLUDED.expires_at, created_at = NOW()
+       RETURNING permission, expires_at AS "expiresAt"`,
+      [id, permission, durationHours]
+    );
+    await recordActivity({ action: 'temporary_staff_permission_granted', details: { staffId: id, username: staff.rows[0].username, permission, durationHours, expiresAt: result.rows[0].expiresAt } });
+    res.status(201).json({ ok: true, temporaryPermission: result.rows[0] });
+  } catch (error) {
+    console.error('Temporary staff permission error:', error);
+    res.status(500).json({ error: 'Could not grant temporary permission.' });
+  }
+});
+app.delete('/api/manager/staff/:id/temporary-permissions/:permission', managerAuth, async (req, res) => {
+  try {
+    const id = Number(req.params.id), permission = req.params.permission;
+    if (!Number.isSafeInteger(id) || id < 1 || !STAFF_PERMISSION_KEYS.includes(permission)) return res.status(400).json({ error: 'Invalid temporary permission.' });
+    const result = await pool.query('DELETE FROM temporary_staff_permissions WHERE staff_id = $1 AND permission = $2 RETURNING permission', [id, permission]);
+    if (!result.rowCount) return res.status(404).json({ error: 'Temporary permission not found.' });
+    await recordActivity({ action: 'temporary_staff_permission_revoked', details: { staffId: id, permission } });
+    res.json({ ok: true });
+  } catch (error) {
+    console.error('Temporary staff permission revocation error:', error);
+    res.status(500).json({ error: 'Could not revoke temporary permission.' });
+  }
+});
+
+app.post('/api/manager/staff/:id/reset-password', managerAuth, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ error: 'Invalid staff account.' });
+    const temporaryPassword = crypto.randomBytes(9).toString('base64url');
+    const passwordHash = await hashStaffPassword(temporaryPassword);
+    const result = await pool.query(
+      'UPDATE staff_users SET password_hash = $1, must_change_password = TRUE, token_version = token_version + 1, updated_at = NOW() WHERE id = $2 RETURNING id',
+      [passwordHash, id]
+    );
+    if (!result.rowCount) return res.status(404).json({ error: 'Staff account not found.' });
+    await recordActivity({ action: 'staff_password_reset', details: { staffId: id } });
+    res.json({ ok: true, temporaryPassword });
+  } catch (error) {
+    console.error('Reset staff password error:', error);
+    res.status(500).json({ error: 'Could not reset staff password.' });
+  }
+});
+
+// Serve static frontend files
+app.use(express.static('public'));
+
+// Redirect root to staff panel
+app.get('/', (req, res) => {
+  res.redirect('/staff.html');
+});
+
+const PORT = process.env.PORT || 3000;
+app.listen(PORT, () => console.log(`🚀 Server running on port ${PORT}`));
+
+       )
+       SELECT COUNT(*)::int AS "handledOrders",
+              COUNT(*) FILTER (WHERE o.status = 'served')::int AS completed,
+              COUNT(*) FILTER (WHERE o.status = 'cancelled')::int AS cancelled,
+              COUNT(*) FILTER (WHERE o.status = 'rejected')::int AS rejected,
+              COALESCE(SUM(o.total) FILTER (WHERE o.status NOT IN ('cancelled','rejected')),0)::numeric AS sales,
+              COALESCE(AVG(EXTRACT(EPOCH FROM (o.updated_at - o.created_at))) FILTER (WHERE o.status = 'served'),0)::numeric AS "avgCompletionSeconds"
+       FROM handled h JOIN orders o ON o.id = h.order_id`,
+      [req.staffUser.id, ownDays]
+    );
+    let team = [];
+    if (canViewTeam) {
+      const result = await pool.query(
+        `SELECT COALESCE(handled_by_staff_name, s.display_name, 'Unknown') AS name,
+                COUNT(*)::int AS "handledOrders",
+                COUNT(*) FILTER (WHERE o.status = 'served')::int AS completed,
+                COUNT(*) FILTER (WHERE o.status IN ('cancelled','rejected'))::int AS cancelled,
+                COALESCE(SUM(o.total) FILTER (WHERE o.status NOT IN ('cancelled','rejected')),0)::numeric AS sales
+         FROM orders o LEFT JOIN staff_users s ON s.id = o.handled_by_staff_id
+         WHERE o.handled_by_staff_id IS NOT NULL AND o.created_at >= NOW() - ($1::int * INTERVAL '1 day')
+         GROUP BY o.handled_by_staff_id, handled_by_staff_name, s.display_name
+         ORDER BY "handledOrders" DESC`,
+        [days]
+      );
+      team = result.rows.map(row => ({ ...row, sales: Number(row.sales) }));
+    }
+    const row = own.rows[0];
+    res.json({
+      days, maxDays, role: req.staffUser.role,
+      own: { ...row, sales: Number(row.sales), avgCompletionSeconds: Math.round(Number(row.avgCompletionSeconds)) },
+      team
+    });
+  } catch (error) {
+    console.error('Staff performance error:', error);
+    res.status(500).json({ error: 'Could not load performance statistics.' });
+  }
+});
+
+app.get('/api/manager/analytics', managerAuth, async (req, res) => {
+  try {
+    const validDate = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value + 'T00:00:00Z'));
+    const today = new Date().toISOString().slice(0,10);
+    const from = validDate(req.query.from) ? req.query.from : new Date(Date.now() - 29 * 86400000).toISOString().slice(0,10);
+    const to = validDate(req.query.to) ? req.query.to : today;
+    if (from > to || to > today) return res.status(400).json({ error: 'Choose a valid date range ending today or earlier.' });
+    const fromTs = from + 'T00:00:00Z';
+    const toTs = new Date(Date.parse(to + 'T00:00:00Z') + 86400000).toISOString();
+    const params = [fromTs, toTs];
+    const summary = await pool.query(
+      'SELECT COUNT(*) FILTER (WHERE status <> \'cancelled\')::int AS "todayOrders", COALESCE(SUM(total) FILTER (WHERE status NOT IN (\'cancelled\', \'rejected\')), 0)::numeric AS revenue, COUNT(*) FILTER (WHERE status = \'cancelled\')::int AS cancellations, COUNT(*) FILTER (WHERE status = \'served\')::int AS fulfilled, COALESCE(AVG(EXTRACT(EPOCH FROM (updated_at - created_at))) FILTER (WHERE status = \'served\'), 0)::numeric AS "avgFulfillmentSeconds" FROM orders WHERE created_at >= $1::timestamptz AND created_at < $2::timestamptz',
+      params
+    );
+    const top = await pool.query(
+      'SELECT oi.item_name AS name, SUM(oi.quantity)::int AS quantity FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE o.created_at >= $1::timestamptz AND o.created_at < $2::timestamptz AND o.status NOT IN (\'cancelled\', \'rejected\') GROUP BY oi.item_name ORDER BY quantity DESC LIMIT 5', params
+    );
+    const peak = await pool.query(
+      'SELECT EXTRACT(HOUR FROM created_at)::int AS hour, COUNT(*)::int AS orders FROM orders WHERE created_at >= $1::timestamptz AND created_at < $2::timestamptz GROUP BY EXTRACT(HOUR FROM created_at) ORDER BY orders DESC LIMIT 3', params
+    );
+    const byStaff = await pool.query(
+      'SELECT COALESCE(handled_by_staff_name, \'Not assigned\') AS name, COUNT(*)::int AS orders, COALESCE(SUM(total) FILTER (WHERE status NOT IN (\'cancelled\',\'rejected\')),0)::numeric AS sales FROM orders WHERE created_at >= $1::timestamptz AND created_at < $2::timestamptz GROUP BY handled_by_staff_name ORDER BY orders DESC LIMIT 100', params
+    );
+    res.json({ from, to, ...summary.rows[0], revenue: Number(summary.rows[0].revenue),
+      avgFulfillmentSeconds: Math.round(Number(summary.rows[0].avgFulfillmentSeconds)),
+      topItems: top.rows, peakHours: peak.rows,
+      staffPerformance: byStaff.rows.map(row => ({...row, sales:Number(row.sales)})) });
+  } catch (error) {
+    console.error('Manager analytics error:', error);
+    res.status(500).json({ error: 'Could not load manager reports.' });
+  }
+});
+app.get('/api/manager/activity', managerAuth, async (req, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT id, actor_name AS "actorName", actor_role AS "actorRole",
+              action, details, created_at AS "createdAt"
+       FROM activity_logs ORDER BY created_at DESC LIMIT 200`
+    );
+    res.json({ activities: result.rows });
+  } catch (error) {
+    console.error('Manager activity log error:', error);
+    res.status(500).json({ error: 'Could not load activity history.' });
+  }
+});
+// Manager records cash refunds only. This system does not process electronic payments.
+app.get('/api/manager/refunds', managerAuth, async (req, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT r.id, o.order_number AS "orderNumber", o.table_number AS "table",
+              r.amount, r.reason, r.recorded_by AS "recordedBy", r.created_at AS "createdAt"
+       FROM cash_refunds r JOIN orders o ON o.id = r.order_id
+       ORDER BY r.created_at DESC LIMIT 100`
+    );
+    res.json({ refunds: result.rows });
+  } catch (error) {
+    console.error('Cash refund list error:', error);
+    res.status(500).json({ error: 'Could not load cash refund records.' });
+  }
+});
+app.post('/api/manager/refunds', managerAuth, async (req, res) => {
+  try {
+    const orderId = Number(req.body.orderId);
+    const amount = Number(req.body.amount);
+    const reason = typeof req.body.reason === 'string' ? req.body.reason.trim() : '';
+    const recordedBy = 'Manager';
+    if (!Number.isSafeInteger(orderId) || orderId < 1 || !Number.isFinite(amount) || amount <= 0 || amount > 100000000 || !reason || reason.length > 300) {
+      return res.status(400).json({ error: 'Enter a valid order ID, refund amount and reason.' });
+    }
+    const order = await pool.query('SELECT id, total FROM orders WHERE id = $1', [orderId]);
+    if (!order.rowCount) return res.status(404).json({ error: 'Order not found.' });
+    const already = await pool.query('SELECT COALESCE(SUM(amount), 0)::numeric AS total FROM cash_refunds WHERE order_id = $1', [orderId]);
+    if (Number(already.rows[0].total) + amount > Number(order.rows[0].total)) {
+      return res.status(400).json({ error: 'Total recorded cash refunds cannot exceed the order total.' });
+    }
+    await pool.query(
+      'INSERT INTO cash_refunds (order_id, amount, reason, recorded_by) VALUES ($1, $2, $3, $4)',
+      [orderId, amount, reason, recordedBy]
+    );
+    await recordActivity({ action: 'cash_refund_recorded', details: { orderId, amount, reason, recordedBy } });
+    res.status(201).json({ ok: true });
+  } catch (error) {
+    console.error('Cash refund record error:', error);
+    res.status(500).json({ error: 'Could not record cash refund.' });
+  }
+});
+
+// Manager-only staff account administration. Temporary passwords are shown only once.
+app.get('/api/manager/staff', managerAuth, async (req, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT s.id, s.username, s.display_name AS "displayName", s.role, s.waiter_code AS "waiterCode", s.permissions, s.active, s.created_at AS "createdAt",
+        COALESCE((SELECT json_agg(json_build_object('permission', t.permission, 'expiresAt', t.expires_at) ORDER BY t.expires_at)
+          FROM temporary_staff_permissions t WHERE t.staff_id = s.id AND t.expires_at > NOW()), '[]'::json) AS "temporaryPermissions"
+       FROM staff_users s ORDER BY s.created_at DESC`
+    );
+    res.json({ staff: result.rows });
+  } catch (error) {
+    console.error('Manager staff list error:', error);
+    res.status(500).json({ error: 'Could not load staff accounts.' });
+  }
+});
+app.post('/api/manager/staff', managerAuth, async (req, res) => {
+  try {
+    const username = typeof req.body.username === 'string' ? req.body.username.trim().toLowerCase() : '';
+    const displayName = typeof req.body.displayName === 'string' ? req.body.displayName.trim() : '';
+    const password = typeof req.body.password === 'string' ? req.body.password : '';
+    const role = req.body.role;
+    const permissions = req.body.permissions === undefined ? ROLE_DEFAULT_PERMISSIONS[role] : normalizePermissions(role, req.body.permissions);
+    if (!/^[a-z0-9._-]{3,50}$/.test(username) || !displayName || displayName.length > 100 ||
+        password.length < 10 || password.length > 200 || !STAFF_ROLES.includes(role) ||
+        (req.body.permissions !== undefined && !Array.isArray(req.body.permissions)) || !Array.isArray(permissions)) {
+      return res.status(400).json({ error: 'Enter a valid username, name, role and temporary password of at least 10 characters.' });
+    }
+    const passwordHash = await hashStaffPassword(password);
+    const result = await pool.query(
+      'INSERT INTO staff_users (username, display_name, password_hash, role, permissions, must_change_password) VALUES ($1, $2, $3, $4, $5::jsonb, TRUE) RETURNING id, username, display_name AS "displayName", role, permissions, active',
+      [username, displayName, passwordHash, role, JSON.stringify(permissions)]
+    );
+    if (role === 'waiter') {
+      const waiterCode = `W${String(result.rows[0].id).padStart(2, '0')}`;
+      await pool.query('UPDATE staff_users SET waiter_code = $1 WHERE id = $2', [waiterCode, result.rows[0].id]);
+      result.rows[0].waiterCode = waiterCode;
+    }
+    await recordActivity({ action: 'staff_account_created', details: { staffId: result.rows[0].id, username, role, permissions } });
+    res.status(201).json({ ok: true, staff: result.rows[0] });
+  } catch (error) {
+    if (error.code === '23505') return res.status(409).json({ error: 'That username is already in use.' });
+    console.error('Create staff account error:', error);
+    res.status(500).json({ error: 'Could not create staff account.' });
+  }
+});
+app.patch('/api/manager/staff/:id/waiter-code', managerAuth, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const waiterCode = typeof req.body.waiterCode === 'string' ? req.body.waiterCode.trim().toUpperCase() : '';
+    if (!Number.isSafeInteger(id) || id < 1 || !/^[A-Z0-9]{2,8}$/.test(waiterCode)) {
+      return res.status(400).json({ error: 'Use 2 to 8 letters or numbers for the waiter code.' });
+    }
+    const result = await pool.query(
+      "UPDATE staff_users SET waiter_code = $1, updated_at = NOW() WHERE id = $2 AND role = 'waiter' RETURNING id, display_name",
+      [waiterCode, id]
+    );
+    if (!result.rowCount) return res.status(404).json({ error: 'Waiter account not found.' });
+    await recordActivity({ action: 'waiter_code_changed', details: { staffId: id, waiterCode } });
+    res.json({ ok: true, waiterCode });
+  } catch (error) {
+    if (error.code === '23505') return res.status(409).json({ error: 'That waiter code is already in use.' });
+    console.error('Waiter code update error:', error);
+    res.status(500).json({ error: 'Could not update waiter code.' });
+  }
+});
+app.patch('/api/manager/staff/:id', managerAuth, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const { displayName, role, active } = req.body;
+    const permissions = req.body.permissions === undefined
+      ? (role === undefined ? undefined : ROLE_DEFAULT_PERMISSIONS[role])
+      : normalizePermissions(role || 'waiter', req.body.permissions);
+    if (!Number.isSafeInteger(id) || id < 1 ||
+        (displayName !== undefined && (typeof displayName !== 'string' || !displayName.trim() || displayName.trim().length > 100)) ||
+        (role !== undefined && !STAFF_ROLES.includes(role)) ||
+        (active !== undefined && typeof active !== 'boolean') ||
+        (req.body.permissions !== undefined && !Array.isArray(req.body.permissions))) {
+      return res.status(400).json({ error: 'Invalid staff account changes.' });
+    }
+    const result = await pool.query(
+      "UPDATE staff_users SET display_name = COALESCE($1, display_name), role = COALESCE($2, role), active = COALESCE($3, active), permissions = COALESCE($4::jsonb, permissions), waiter_code = CASE WHEN COALESCE($2, role) = 'waiter' THEN COALESCE(waiter_code, 'W' || LPAD(id::text, 2, '0')) ELSE NULL END, token_version = CASE WHEN $2 IS NOT NULL OR $3 = FALSE OR $4 IS NOT NULL THEN token_version + 1 ELSE token_version END, updated_at = NOW() WHERE id = $5 RETURNING id",
+      [displayName === undefined ? null : displayName.trim(), role === undefined ? null : role, active === undefined ? null : active, permissions === undefined ? null : JSON.stringify(permissions), id]
+    );
+    if (!result.rowCount) return res.status(404).json({ error: 'Staff account not found.' });
+    if (role !== undefined && role !== 'waiter' || active === false) {
+      await pool.query('UPDATE table_sessions SET waiter_id = NULL, updated_at = NOW() WHERE waiter_id = $1', [id]);
+    }
+    await recordActivity({ action: 'staff_account_updated', details: { staffId: id, role: role || null, active: active === undefined ? null : active, permissions: permissions === undefined ? null : permissions } });
+    res.json({ ok: true });
+  } catch (error) {
+    console.error('Update staff account error:', error);
+    res.status(500).json({ error: 'Could not update staff account.' });
+  }
+});
+app.post('/api/manager/staff/:id/temporary-permissions', managerAuth, async (req, res) => {
+  try {
+    const id = Number(req.params.id), permission = req.body.permission, durationHours = Number(req.body.durationHours);
+    const allowedDurations = [4, 8, 12, 24, 168];
+    if (!Number.isSafeInteger(id) || id < 1 || !STAFF_PERMISSION_KEYS.includes(permission) || !allowedDurations.includes(durationHours)) {
+      return res.status(400).json({ error: 'Choose a valid permission and duration.' });
+    }
+    const staff = await pool.query('SELECT id, username FROM staff_users WHERE id = $1 AND active = TRUE', [id]);
+    if (!staff.rowCount) return res.status(404).json({ error: 'Active staff account not found.' });
+    const result = await pool.query(
+      `INSERT INTO temporary_staff_permissions (staff_id, permission, granted_by, expires_at)
+       VALUES ($1, $2, 'Manager', NOW() + ($3::text || ' hours')::interval)
+       ON CONFLICT (staff_id, permission)
+       DO UPDATE SET granted_by = 'Manager', expires_at = EXCLUDED.expires_at, created_at = NOW()
+       RETURNING permission, expires_at AS "expiresAt"`,
+      [id, permission, durationHours]
+    );
+    await recordActivity({ action: 'temporary_staff_permission_granted', details: { staffId: id, username: staff.rows[0].username, permission, durationHours, expiresAt: result.rows[0].expiresAt } });
+    res.status(201).json({ ok: true, temporaryPermission: result.rows[0] });
+  } catch (error) {
+    console.error('Temporary staff permission error:', error);
+    res.status(500).json({ error: 'Could not grant temporary permission.' });
+  }
+});
+app.delete('/api/manager/staff/:id/temporary-permissions/:permission', managerAuth, async (req, res) => {
+  try {
+    const id = Number(req.params.id), permission = req.params.permission;
+    if (!Number.isSafeInteger(id) || id < 1 || !STAFF_PERMISSION_KEYS.includes(permission)) return res.status(400).json({ error: 'Invalid temporary permission.' });
+    const result = await pool.query('DELETE FROM temporary_staff_permissions WHERE staff_id = $1 AND permission = $2 RETURNING permission', [id, permission]);
+    if (!result.rowCount) return res.status(404).json({ error: 'Temporary permission not found.' });
+    await recordActivity({ action: 'temporary_staff_permission_revoked', details: { staffId: id, permission } });
+    res.json({ ok: true });
+  } catch (error) {
+    console.error('Temporary staff permission revocation error:', error);
+    res.status(500).json({ error: 'Could not revoke temporary permission.' });
+  }
+});
+
+app.post('/api/manager/staff/:id/reset-password', managerAuth, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ error: 'Invalid staff account.' });
+    const temporaryPassword = crypto.randomBytes(9).toString('base64url');
+    const passwordHash = await hashStaffPassword(temporaryPassword);
+    const result = await pool.query(
+      'UPDATE staff_users SET password_hash = $1, must_change_password = TRUE, token_version = token_version + 1, updated_at = NOW() WHERE id = $2 RETURNING id',
+      [passwordHash, id]
+    );
+    if (!result.rowCount) return res.status(404).json({ error: 'Staff account not found.' });
+    await recordActivity({ action: 'staff_password_reset', details: { staffId: id } });
+    res.json({ ok: true, temporaryPassword });
+  } catch (error) {
+    console.error('Reset staff password error:', error);
+    res.status(500).json({ error: 'Could not reset staff password.' });
+  }
+});
+
+// Serve static frontend files
+app.use(express.static('public'));
+
+// Redirect root to staff panel
+app.get('/', (req, res) => {
+  res.redirect('/staff.html');
+});
+
+const PORT = process.env.PORT || 3000;
+app.listen(PORT, () => console.log(`🚀 Server running on port ${PORT}`));
+) SELECT s.display_name AS name, COUNT(*)::int AS orders, COALESCE(SUM(o.total) FILTER (WHERE o.status NOT IN ('cancelled','rejected')),0)::numeric AS sales FROM handled h JOIN orders o ON o.id = h.order_id JOIN staff_users s ON s.id = h.actor_staff_id GROUP BY h.actor_staff_id, s.display_name ORDER BY orders DESC LIMIT 100`, params
     );
     res.json({ from, to, ...summary.rows[0], revenue: Number(summary.rows[0].revenue),
       avgFulfillmentSeconds: Math.round(Number(summary.rows[0].avgFulfillmentSeconds)),
