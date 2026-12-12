@@ -131,9 +131,9 @@ hr{border-color:var(--border2)}.menu-row{border-top:1px solid var(--border)}
 <body>
 <div class="container">
     <div id="loginDiv" class="login-box">
-        <div class="staff-login-brand">SISAY GOAT TIBS · TEAM WORKSPACE</div><label for="loginLanguage">Language / ቋንቋ</label><select id="loginLanguage"><option value="en">English</option><option value="am">አማርኛ</option></select><h2>Staff Login / የሰራተኛ መግቢያ</h2>
-        <input id="staffUsername" autocomplete="username" placeholder="Username">
-        <input type="password" id="staffPassword" autocomplete="current-password" placeholder="Password">
+        <div class="staff-login-brand">SISAY GOAT TIBS · TEAM WORKSPACE</div><label for="loginLanguage">Language / ቋንቋ</label><select id="loginLanguage" aria-label="Choose language"><option value="en">English</option><option value="am">አማርኛ</option></select><h2 id="staffLoginTitle">Staff Login / የሰራተኛ መግቢያ</h2>
+        <input id="staffUsername" autocomplete="username" placeholder="Username" required maxlength="50">
+        <input type="password" id="staffPassword" autocomplete="current-password" placeholder="Password" required>
         <button onclick="login()">Login</button>
         <p id="loginError" role="alert"></p>
     </div>
@@ -177,7 +177,10 @@ hr{border-color:var(--border2)}.menu-row{border-top:1px solid var(--border)}
         const username = document.getElementById('staffUsername').value.trim();
         const password = document.getElementById('staffPassword').value;
         const errorBox = document.getElementById('loginError');
+        const loginButton = document.querySelector('#loginDiv button');
         errorBox.textContent = '';
+        if (!username || !password) { errorBox.textContent = staffLang === 'am' ? 'እባክዎ የተጠቃሚ ስምና የይለፍ ቃል ያስገቡ።' : 'Enter both your username and password.'; return; }
+        loginButton.disabled = true;
         try {
             const res = await fetch('/api/staff/login', {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -185,6 +188,7 @@ hr{border-color:var(--border2)}.menu-row{border-top:1px solid var(--border)}
             });
             const data = await res.json();
             if (!res.ok) throw new Error(data.error || 'Login failed');
+            if (!data || !data.token || !data.user || !data.user.id) throw new Error('The server returned an invalid login response.');
             staffToken = data.token;
             currentStaffUser = data.user;
             document.getElementById('loginDiv').style.display = 'none';
@@ -194,6 +198,7 @@ hr{border-color:var(--border2)}.menu-row{border-top:1px solid var(--border)}
             }
             startDashboard(data.user);
         } catch (error) { errorBox.textContent = error.message; }
+        finally { loginButton.disabled = false; }
     }
     async function changeStaffPassword() {
         const password = document.getElementById('newStaffPassword').value;
@@ -239,7 +244,12 @@ hr{border-color:var(--border2)}.menu-row{border-top:1px solid var(--border)}
         if (can('view_orders')) tasks.push(loadOrders());
         if (can('view_own_performance') || (currentStaffUser.role==='supervisor' && can('view_team_performance'))) tasks.push(loadPerformance());
         if (can('view_menu')) tasks.push(loadMenu());
-        await Promise.allSettled(tasks);
+        const results = await Promise.allSettled(tasks);
+        const failed = results.filter(result => result.status === 'rejected');
+        let notice = document.getElementById('staffLoadError');
+        if (!notice) { notice = document.createElement('p'); notice.id = 'staffLoadError'; notice.setAttribute('role','alert'); notice.style.cssText = 'margin:12px 0;padding:12px 16px;border-radius:10px;background:#5b2b22;color:#fff;'; document.querySelector('.staff-main').prepend(notice); }
+        notice.textContent = failed.length ? (staffLang === 'am' ? 'የአንዳንድ ዳሽቦርድ መረጃዎች መጫን አልተቻለም። ፈቃድዎን እና የአገልጋይ ሁኔታን ያረጋግጡ።' : 'Some dashboard data could not load. Check your permissions and server status.') : '';
+        notice.hidden = !failed.length;
         document.getElementById('tablesPanel').style.display = can('view_tables') ? '' : 'none';
         document.getElementById('ordersPanel').style.display = can('view_orders') ? '' : 'none';
         document.getElementById('menuPanel').style.display = can('view_menu') ? '' : 'none';
