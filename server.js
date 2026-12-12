@@ -1169,6 +1169,7 @@ app.get('/api/staff/performance', adminAuth, async (req, res) => {
     const requestedDays = Number.parseInt(req.query.days || '10', 10);
     const maxDays = req.staffUser.role === 'supervisor' ? 35 : 10;
     const days = Number.isInteger(requestedDays) ? Math.max(1, Math.min(maxDays, requestedDays)) : maxDays;
+    const ownDays = Math.min(10, days);
     const canViewOwn = req.staffUser.permissions.includes('view_own_performance');
     const canViewTeam = req.staffUser.role === 'supervisor' && req.staffUser.permissions.includes('view_team_performance');
     if (!canViewOwn && !canViewTeam) return res.status(403).json({ error: 'Performance statistics are not enabled for your account.' });
@@ -1181,7 +1182,7 @@ app.get('/api/staff/performance', adminAuth, async (req, res) => {
               COALESCE(AVG(EXTRACT(EPOCH FROM (updated_at - created_at))) FILTER (WHERE status = 'served'),0)::numeric AS "avgCompletionSeconds"
        FROM orders
        WHERE handled_by_staff_id = $1 AND created_at >= NOW() - ($2::int * INTERVAL '1 day')`,
-      [req.staffUser.id, days]
+      [req.staffUser.id, ownDays]
     );
     let team = [];
     if (canViewTeam) {
