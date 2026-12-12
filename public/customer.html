@@ -296,7 +296,9 @@ T.am = {
   welcome: "ወደ Sisay Goat Tibs እንኳን በደህና መጡ",
   sessionHelp: "ጠረጴዛዎን ይምረጡና ከሰራተኛችን የተሰጠውን ኮድ ያስገቡ",
   noOrders: "እስካሁን ትዕዛዝ የለም",
-  noMenu: "በዚህ ምድብ ውስጥ ምግብ የለም", perKg: "በኪ.ግ", perItem: "በአንድ እቃ", currency: "ብር", specialBadge: "🔥 ልዩ", vegBadge: "🌱 የጾም", networkError: "ከሰርቨሩ ጋር መገናኘት አልተቻለም", orderFailed: "ትዕዛዙ አልተሳካም", ok: "እሺ"
+  noMenu: "በዚህ ምድብ ውስጥ ምግብ የለም", perKg: "በኪ.ግ", perItem: "በአንድ እቃ", currency: "ብር", specialBadge: "🔥 ልዩ", vegBadge: "🌱 የጾም", networkError: "ከሰርቨሩ ጋር መገናኘት አልተቻለም", orderFailed: "ትዕዛዙ አልተሳካም", ok: "እሺ",
+  invalidSession: "የመግቢያ ኮዱ ትክክል አይደለም ወይም ጠረጴዛው አልነቃም። እባክዎ ሰራተኛውን ያነጋግሩ።", connectionError: "ከሰርቨሩ ጋር መገናኘት አልተቻለም። እንደገና ይሞክሩ።", selectCode: "እባክዎ ጠረጴዛ ይምረጡና ኮድ ያስገቡ።",
+  checking: "በመፈተሽ ላይ...", openMenu: "ምናሌውን ክፈት", tablePrefix: "ጠረጴዛ", menuLoadError: "ምናሌውን መጫን አልተቻለም። እባክዎ ያድሱ።", cancelError: "ትዕዛዙን መሰረዝ አልተቻለም", cancelled: "ትዕዛዙ ተሰርዟል"
 };
 
 T.en = {
@@ -315,7 +317,9 @@ T.en = {
   welcome: "Welcome to Sisay Goat Tibs",
   sessionHelp: "Select your table and enter the code provided by our staff",
   noOrders: "No orders yet",
-  noMenu: "No menu items available in this category.", perKg: "Per kg", perItem: "Per item", currency: "ETB", specialBadge: "🔥 Special", vegBadge: "🌱 Fasting", networkError: "Could not connect to the server.", orderFailed: "The order could not be placed.", ok: "OK"
+  noMenu: "No menu items available in this category.", perKg: "Per kg", perItem: "Per item", currency: "ETB", specialBadge: "🔥 Special", vegBadge: "🌱 Fasting", networkError: "Could not connect to the server.", orderFailed: "The order could not be placed.", ok: "OK",
+  invalidSession: "Invalid code or inactive table. Please check with staff.", connectionError: "Could not connect to the server. Please try again.", selectCode: "Please select a table and enter your access code.",
+  checking: "Checking...", openMenu: "Open Menu", tablePrefix: "Table", menuLoadError: "Could not load the menu. Please refresh.", cancelError: "Could not cancel the order.", cancelled: "Order cancelled."
 };
 
 const getMenuItem = (id) => menuItems.find(item => item.id === id);
@@ -355,8 +359,7 @@ async function checkSession() {
 
     if (!data.valid) {
       activeSessionValid = false;
-      document.getElementById('sessionError').innerText =
-        'Invalid code or inactive table. Please check with staff.';
+      document.getElementById('sessionError').innerText = t('invalidSession');
       showInactive(true);
       return false;
     }
@@ -366,7 +369,7 @@ async function checkSession() {
     currentSession = SESSION_TOKEN;
 
     document.getElementById('tableDisplay').innerText =
-      `ጠረጴዛ ${TABLE_ID}`;
+      `${t('tablePrefix')} ${TABLE_ID}`;
     document.getElementById('sessionBadge').innerText =
       SESSION_TOKEN.slice(0, 6);
 
@@ -384,8 +387,7 @@ async function checkSession() {
 
   } catch (error) {
     activeSessionValid = false;
-    document.getElementById('sessionError').innerText =
-      'Could not connect to the server. Please try again.';
+    document.getElementById('sessionError').innerText = t('connectionError');
     showInactive(true);
     return false;
   }
@@ -424,20 +426,19 @@ sessionForm.addEventListener('submit', async (event) => {
   SESSION_TOKEN = sessionInput.value.trim().toUpperCase();
 
   if (!TABLE_ID || !SESSION_TOKEN) {
-    document.getElementById('sessionError').innerText =
-      'Please select a table and enter your code.';
+    document.getElementById('sessionError').innerText = t('selectCode');
     return;
   }
 
   document.getElementById('sessionError').innerText = '';
   sessionSubmit.disabled = true;
-  sessionSubmit.innerText = 'Checking...';
+  sessionSubmit.innerText = t('checking');
 
   try {
     await checkSession();
   } finally {
     sessionSubmit.disabled = false;
-    sessionSubmit.innerText = 'Open Menu';
+    sessionSubmit.innerText = t('openMenu');
   }
 });
 
@@ -460,7 +461,7 @@ async function fetchMenu(){
     menuItems = data.items;
   } catch (error) {
     console.error('Could not load menu:', error);
-    showToast('Could not load the menu. Please refresh.', 3000);
+    showToast(t('menuLoadError'), 3000);
     throw error;
   }
 }
@@ -484,10 +485,10 @@ async function cancelOrder(orderId){
     });
     const data = await res.json();
     if(!res.ok || !data.ok){
-      showToast(data.error || "Could not cancel order", 2500);
+      showToast(data.error || t('cancelError'), 2500);
       return;
     }
-    showToast("Order cancelled", 2000);
+    showToast(t('cancelled'), 2000);
     await fetchLiveOrders();
   }catch(e){
     showToast(t('networkError'), 2500);
