@@ -1333,6 +1333,9 @@ app.patch('/api/manager/staff/:id', managerAuth, async (req, res) => {
       [displayName === undefined ? null : displayName.trim(), role === undefined ? null : role, active === undefined ? null : active, permissions === undefined ? null : JSON.stringify(permissions), id]
     );
     if (!result.rowCount) return res.status(404).json({ error: 'Staff account not found.' });
+    if (role !== undefined && role !== 'waiter' || active === false) {
+      await pool.query('UPDATE table_sessions SET waiter_id = NULL, updated_at = NOW() WHERE waiter_id = $1', [id]);
+    }
     await recordActivity({ action: 'staff_account_updated', details: { staffId: id, role: role || null, active: active === undefined ? null : active, permissions: permissions === undefined ? null : permissions } });
     res.json({ ok: true });
   } catch (error) {
