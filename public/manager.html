@@ -33,7 +33,7 @@
 <input class="edit-input" id="staffTempPassword" type="password" autocomplete="new-password" placeholder="Temporary password (10+ chars)">
 <select class="edit-input" id="staffRole"><option value="waiter">Waiter</option><option value="kitchen_staff">Kitchen Staff</option><option value="supervisor">Supervisor</option></select>
 <div style="grid-column:1/-1"><strong>Permissions for this account</strong><div id="newStaffPermissions" class="permission-grid">
-<label><input type="checkbox" value="view_tables" checked> View tables</label><label><input type="checkbox" value="manage_tables"> Manage tables</label><label><input type="checkbox" value="view_orders" checked> View orders</label><label><input type="checkbox" value="update_orders" checked> Update orders</label><label><input type="checkbox" value="view_menu" checked> View menu</label><label><input type="checkbox" value="toggle_menu_availability"> Change menu availability</label><label><input type="checkbox" value="view_basic_analytics"> View basic analytics</label></div></div><button class="save" id="createStaff">Create account</button>
+<label><input type="checkbox" value="view_tables" checked> View tables</label><label><input type="checkbox" value="manage_tables"> Manage tables</label><label><input type="checkbox" value="view_orders" checked> View orders</label><label><input type="checkbox" value="update_orders" checked> Update orders</label><label><input type="checkbox" value="view_menu" checked> View menu</label><label><input type="checkbox" value="toggle_menu_availability"> Change menu availability</label><label><input type="checkbox" value="view_basic_analytics"> View basic analytics</label><label><input type="checkbox" value="view_own_performance" checked> View own performance</label><label><input type="checkbox" value="view_team_performance"> View team performance (supervisor only)</label></div></div><button class="save" id="createStaff">Create account</button>
 </div><div id="staffMessage" class="message"></div>
 </div>
 <div class="table-wrap"><table class="menu-table" style="min-width:650px"><thead><tr><th>Name / username</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead><tbody id="staffRows"></tbody></table><div id="staffEmpty" class="empty hidden">No staff accounts created yet.</div></div>
@@ -42,7 +42,7 @@
 </div>
 <div class="manager-panel" data-panel="reports" hidden>
 <section class="content" style="margin-top:22px">
-<div class="content-head"><h2>Sales & operations report</h2><div><select id="reportRange" class="edit-input"><option value="today">Today</option><option value="week">Last 7 days</option><option value="month">Last 30 days</option></select> <button class="save" id="refreshReports">Refresh report</button></div></div>
+<div class="content-head"><h2>Sales & operations report</h2><div><label>From <input id="reportFrom" class="edit-input" type="date"></label> <label>To <input id="reportTo" class="edit-input" type="date"></label> <button class="save" id="refreshReports">Refresh report</button></div></div>
 <div class="stats" style="padding:18px 22px;margin:0"><div class="stat"><span>Orders in selected period</span><strong id="reportOrders">—</strong></div><div class="stat"><span>Sales in selected period (ETB)</span><strong id="reportRevenue">—</strong></div><div class="stat"><span>Cancelled in selected period</span><strong id="reportCancelled">—</strong></div><div class="stat"><span>Served orders</span><strong id="reportServed">—</strong></div></div>
 <div style="padding:20px 24px"><div class="item-name">Top-selling items</div><div id="reportTop" class="sub" style="margin:8px 0 18px">—</div><div class="item-name">Peak order hours</div><div id="reportPeak" class="sub" style="margin-top:8px">—</div><div class="item-name" style="margin-top:18px">Average fulfillment time</div><div id="reportFulfillment" class="sub" style="margin-top:8px">—</div><div class="item-name" style="margin-top:18px">Orders and sales by last-handling staff member</div><div id="reportStaff" class="sub" style="margin-top:8px">—</div></div>
 </section>
@@ -72,7 +72,7 @@
 </section></main><div id="toast" class="toast hidden" role="status"></div>
 <script>
 let managerToken='',menuItems=[],activeCategory='all',toastTimer;const $=id=>document.getElementById(id);
-const permissionLabels={view_tables:'View tables',manage_tables:'Manage tables',view_orders:'View orders',update_orders:'Update orders',view_menu:'View menu',toggle_menu_availability:'Change menu availability',view_basic_analytics:'View basic analytics'};
+const permissionLabels={view_tables:'View tables',manage_tables:'Manage tables',view_orders:'View orders',update_orders:'Update orders',view_menu:'View menu',toggle_menu_availability:'Change menu availability',view_basic_analytics:'View basic analytics',view_own_performance:'View own performance',view_team_performance:'View team performance'};
 function selectedPermissions(container){return [...container.querySelectorAll('input[type=checkbox]:checked')].map(x=>x.value)}
 $('staffRole').addEventListener('change',()=>{
  const role=$('staffRole').value;
@@ -96,7 +96,7 @@ function esc(v){return String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;',
 $('search').addEventListener('input',render);$('filters').addEventListener('click',e=>{const b=e.target.closest('[data-category]');if(!b)return;activeCategory=b.dataset.category;document.querySelectorAll('.filter').forEach(x=>x.classList.toggle('active',x===b));render()});
 async function loadReports(){
  try{
-  const d=await api('/api/manager/analytics?range='+encodeURIComponent($('reportRange').value));
+  const from=$('reportFrom').value;const to=$('reportTo').value;const d=await api('/api/manager/analytics?from='+encodeURIComponent(from)+'&to='+encodeURIComponent(to));
   $('reportOrders').textContent=d.todayOrders;$('reportRevenue').textContent=Number(d.revenue).toLocaleString();$('reportCancelled').textContent=d.cancellations;$('reportServed').textContent=d.fulfilled;
   $('reportTop').textContent=(d.topItems||[]).map(x=>x.name+' ('+x.quantity+')').join(' · ')||'No sales yet';
   $('reportPeak').textContent=(d.peakHours||[]).map(x=>String(x.hour).padStart(2,'0')+':00 ('+x.orders+' orders)').join(' · ')||'No peak hours yet';
