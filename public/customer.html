@@ -869,6 +869,7 @@ function updatePageLanguage() {
 }
 
 updatePageLanguage();
+document.querySelectorAll('.lang-btn').forEach(b=>b.classList.toggle('active',b.dataset.lang===lang));
 checkSession();
 window.removeCartItem = removeCartItem;
 window.changeCartQty = changeCartQty;
