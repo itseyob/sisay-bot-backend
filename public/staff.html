@@ -162,6 +162,7 @@ hr{border-color:var(--border2)}.menu-row{border-top:1px solid var(--border)}
             });
             const data = await res.json();
             if (!res.ok) throw new Error(data.error || 'Could not change password');
+            staffToken = data.token;
             document.getElementById('passwordChange').style.display = 'none';
             startDashboard(currentStaffUser);
         } catch (error) { errorBox.textContent = error.message; }
