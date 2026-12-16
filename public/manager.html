@@ -120,7 +120,33 @@ function setManagerLanguage(v){
  document.querySelectorAll('.manager-tab[data-en]').forEach(b=>b.textContent=b.dataset[managerLang]);
  $('loginError').textContent='';
 }
-const managerTranslationObserver=new MutationObserver(records=>{if(managerLang!=='am')return;for(const r of records){if(r.type==='childList')r.addedNodes.forEach(n=>{if(n.nodeType===3){const base=n.nodeValue.trim();if(managerTranslations[base])n.nodeValue=n.nodeValue.replace(base,managerTranslations[base]);}else if(n.nodeType===1){const walker=document.createTreeWalker(n,NodeFilter.SHOW_TEXT);let x;while(x=walker.nextNode()){const base=x.nodeValue.trim();if(managerTranslations[base])x.nodeValue=x.nodeValue.replace(base,managerTranslations[base]);}n.querySelectorAll('input[placeholder],button[aria-label],*[title]').forEach(el=>{for(const a of ['placeholder','aria-label','title'])if(el.hasAttribute(a)&&managerTranslations[el.getAttribute(a)])el.setAttribute(a,managerTranslations[el.getAttribute(a)]);});}}}});managerTranslationObserver.observe(document.body,{childList:true,subtree:true});
+const managerTranslationObserver=new MutationObserver(records=>{
+ if(managerLang!=='am') return;
+ for(const record of records){
+  for(const node of record.addedNodes){
+   if(node.nodeType===3){
+    const key=node.nodeValue.trim();
+    if(managerTranslations[key]) node.nodeValue=node.nodeValue.replace(key,managerTranslations[key]);
+   }else if(node.nodeType===1){
+    const walker=document.createTreeWalker(node,NodeFilter.SHOW_TEXT);
+    let textNode;
+    while(textNode=walker.nextNode()){
+     const key=textNode.nodeValue.trim();
+     if(managerTranslations[key]) textNode.nodeValue=textNode.nodeValue.replace(key,managerTranslations[key]);
+    }
+    for(const el of node.querySelectorAll('input[placeholder], [title], [aria-label]')){
+     for(const attr of ['placeholder','title','aria-label']){
+      if(el.hasAttribute(attr)){
+       const key=el.getAttribute(attr);
+       if(managerTranslations[key]) el.setAttribute(attr,managerTranslations[key]);
+      }
+     }
+    }
+   }
+  }
+ }
+});
+managerTranslationObserver.observe(document.body,{childList:true,subtree:true});
 document.querySelectorAll('[data-manager-language]').forEach(b=>b.addEventListener('click',()=>setManagerLanguage(b.dataset.managerLanguage)));
 setManagerLanguage(managerLang);
 
