@@ -126,12 +126,22 @@ hr{border-color:var(--border2)}.menu-row{border-top:1px solid var(--border)}
 #analytics{color:var(--text2)}
 @media(max-width:760px){body{padding:12px}#dashboard>div[style*="display:flex"]{display:flex!important;flex-direction:column!important}#dashboard>div[style*="display:flex"]>.table-card{width:100%;flex:auto!important}}
 
-#dashboard{display:none;grid-template-columns:220px minmax(0,1fr);gap:20px;max-width:1600px;margin:0 auto}#dashboard.is-authenticated{display:grid}.staff-sidebar{position:sticky;top:14px;align-self:start;min-height:calc(100vh - 28px);padding:16px 10px;background:var(--surface);border:1px solid var(--border);border-radius:20px;display:flex;flex-direction:column;gap:7px}.sidebar-brand{padding:10px 12px 22px;color:var(--earth);letter-spacing:2px}.sidebar-brand span{color:var(--olive)}.staff-nav{width:100%;text-align:left;padding:13px;border:1px solid transparent;border-radius:12px;background:transparent;color:var(--text2);font-weight:700;cursor:pointer}.staff-nav.active{background:var(--earth-ll);border-color:var(--border);color:var(--earth)}.staff-main{min-width:0}.staff-header-actions{display:flex;align-items:center;gap:8px}.staff-header-actions select,#performanceDays{padding:9px;border:1px solid var(--border);border-radius:10px;background:var(--surface);color:var(--text)}.staff-view[hidden]{display:none!important}.performance-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:12px;margin-top:15px}.performance-stat{padding:16px;border-radius:14px;background:var(--earth-ll);border:1px solid var(--border)}.performance-stat span{display:block;color:var(--text2);font-size:12px}.performance-stat strong{display:block;color:var(--olive);font-size:23px;margin-top:7px}.team-performance-list{margin-top:18px;border-top:1px solid var(--border);padding-top:12px}.team-performance-row{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--border)}@media(max-width:850px){#dashboard{grid-template-columns:1fr}.staff-sidebar{position:static;min-height:0;display:flex;flex-direction:row;overflow-x:auto;padding:8px}.sidebar-brand{display:none}.staff-nav{width:auto;flex:0 0 auto;white-space:nowrap;padding:10px}.staff-main{min-width:0}}.language-toggle{display:inline-flex;gap:4px;padding:4px;border:1px solid #c49a3c55;border-radius:12px;background:#c49a3c12}.language-toggle button{border:0;border-radius:8px;padding:8px 12px;background:transparent;color:inherit;font-weight:700;cursor:pointer}.language-toggle button.active{background:#c49a3c;color:#24190d}.dashboard-language{margin-right:8px}.language-toggle button:focus-visible{outline:2px solid currentColor;outline-offset:2px}</style>
+#dashboard{display:none;grid-template-columns:220px minmax(0,1fr);gap:20px;max-width:1600px;margin:0 auto}#dashboard.is-authenticated{display:grid}.staff-sidebar{position:sticky;top:14px;align-self:start;min-height:calc(100vh - 28px);padding:16px 10px;background:var(--surface);border:1px solid var(--border);border-radius:20px;display:flex;flex-direction:column;gap:7px}.sidebar-brand{padding:10px 12px 22px;color:var(--earth);letter-spacing:2px}.sidebar-brand span{color:var(--olive)}.staff-nav{width:100%;text-align:left;padding:13px;border:1px solid transparent;border-radius:12px;background:transparent;color:var(--text2);font-weight:700;cursor:pointer}.staff-nav.active{background:var(--earth-ll);border-color:var(--border);color:var(--earth)}.staff-main{min-width:0}.staff-header-actions{display:flex;align-items:center;gap:8px}.staff-header-actions select,#performanceDays{padding:9px;border:1px solid var(--border);border-radius:10px;background:var(--surface);color:var(--text)}.staff-view[hidden]{display:none!important}.performance-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:12px;margin-top:15px}.performance-stat{padding:16px;border-radius:14px;background:var(--earth-ll);border:1px solid var(--border)}.performance-stat span{display:block;color:var(--text2);font-size:12px}.performance-stat strong{display:block;color:var(--olive);font-size:23px;margin-top:7px}.team-performance-list{margin-top:18px;border-top:1px solid var(--border);padding-top:12px}.team-performance-row{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--border)}@media(max-width:850px){#dashboard{grid-template-columns:1fr}.staff-sidebar{position:static;min-height:0;display:flex;flex-direction:row;overflow-x:auto;padding:8px}.sidebar-brand{display:none}.staff-nav{width:auto;flex:0 0 auto;white-space:nowrap;padding:10px}.staff-main{min-width:0}}.language-toggle{display:inline-flex;gap:4px;padding:4px;border:1px solid #c49a3c55;border-radius:12px;background:#c49a3c12}.language-toggle button{border:0;border-radius:8px;padding:8px 12px;background:transparent;color:inherit;font-weight:700;cursor:pointer}.language-toggle button.active{background:#c49a3c;color:#24190d}.dashboard-language{margin-right:8px}.language-toggle button:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+/* Branded, easy-to-find language control */
+.language-toggle{display:inline-flex;align-items:center;gap:5px;padding:5px;border:1px solid #c49a3c88;border-radius:999px;background:linear-gradient(135deg,#3d2b1a,#241a0e);box-shadow:0 8px 24px #0005}
+.language-toggle button{display:inline-flex;align-items:center;justify-content:center;width:auto!important;min-width:82px;margin:0;padding:10px 15px;border:1px solid transparent;border-radius:999px;background:transparent;color:#f0e8d8;font-size:13px;font-weight:800;letter-spacing:.1px;transition:background .18s,color .18s,transform .18s}
+.language-toggle button.active{background:#c49a3c;color:#24190d;box-shadow:0 3px 10px #0004}
+.language-toggle button:hover{transform:translateY(-1px)}
+.login-language{margin:10px 0 18px}
+.login-language-label{display:block;color:#c49a3c;font-size:12px;font-weight:800;letter-spacing:1px;text-transform:uppercase;margin:14px 0 4px}
+.dashboard-language{margin-right:10px}
+
+</style>
 </head>
 <body>
 <div class="container">
     <div id="loginDiv" class="login-box">
-        <div class="staff-login-brand">SISAY GOAT TIBS · TEAM WORKSPACE</div><label>Language / ቋንቋ</label><div class="language-toggle login-language" role="group" aria-label="Choose language"><button type="button" data-staff-language="en">English</button><button type="button" data-staff-language="am">አማርኛ</button></div><select id="loginLanguage" hidden><option value="en">English</option><option value="am">አማርኛ</option></select><h2 id="staffLoginTitle">Staff Login / የሰራተኛ መግቢያ</h2>
+        <div class="staff-login-brand">SISAY GOAT TIBS · TEAM WORKSPACE</div><label class="login-language-label" id="staffLanguageLabel">LANGUAGE / ቋንቋ</label><div class="language-toggle login-language" role="group" aria-label="Choose language"><button type="button" data-staff-language="en">English</button><button type="button" data-staff-language="am">አማርኛ</button></div><select id="loginLanguage" hidden><option value="en">English</option><option value="am">አማርኛ</option></select><h2 id="staffLoginTitle">Staff Login / የሰራተኛ መግቢያ</h2>
         <input id="staffUsername" autocomplete="username" placeholder="Username" required maxlength="50">
         <input type="password" id="staffPassword" autocomplete="current-password" placeholder="Password" required>
         <button id="staffLoginButton" onclick="login()">Login</button>
@@ -166,7 +176,36 @@ hr{border-color:var(--border2)}.menu-row{border-top:1px solid var(--border)}
     const can = permission => !!(currentStaffUser && (currentStaffUser.permissions || []).includes(permission));
     const authHeaders = (extra = {}) => ({ ...extra, 'Authorization': 'Bearer ' + staffToken });
     let staffLang=localStorage.getItem('sisay-staff-language')||'en';
-    function setStaffLanguage(v){staffLang=v==='am'?'am':'en';localStorage.setItem('sisay-staff-language',staffLang);document.documentElement.lang=staffLang;document.getElementById('staffLanguage').value=staffLang;document.getElementById('loginLanguage').value=staffLang;document.querySelectorAll('.staff-nav span[data-en]').forEach(el=>el.textContent=el.dataset[staffLang]);document.getElementById('staffLoginTitle').textContent=staffLang==='am'?'የሰራተኛ መግቢያ':'Staff Login';document.getElementById('staffUsername').placeholder=staffLang==='am'?'የተጠቃሚ ስም':'Username';document.getElementById('staffPassword').placeholder=staffLang==='am'?'የይለፍ ቃል':'Password';document.querySelectorAll('[data-staff-language]').forEach(b=>{const active=b.dataset.staffLanguage===staffLang;b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active));});}
+    const staffUiTranslations={
+      "LANGUAGE / ቋንቋ":"ቋንቋ","Staff Login":"የሰራተኛ መግቢያ","Login":"ግባ","Change temporary password":"ጊዜያዊ የይለፍ ቃል ቀይር",
+      "Your manager gave you a temporary password. Create a new password to continue.":"አስተዳዳሪዎ ጊዜያዊ የይለፍ ቃል ሰጥተውዎታል። ለመቀጠል አዲስ የይለፍ ቃል ይፍጠሩ።",
+      "Save new password":"አዲስ የይለፍ ቃል አስቀምጥ","New password (10+ characters)":"አዲስ የይለፍ ቃል (10+ ቁምፊዎች)",
+      "Team member":"የቡድን አባል","Staff":"ሰራተኛ","Waiter":"አስተናጋጅ","Kitchen Staff":"የኩሽና ሰራተኛ","Supervisor":"ተቆጣጣሪ",
+      "Sign out / ውጣ":"ውጣ","Sign out":"ውጣ","Welcome to your workspace / ወደ የስራ መድረክዎ እንኳን በደህና መጡ":"ወደ የስራ መድረክዎ እንኳን በደህና መጡ",
+      "Your work matters. Thank you for being part of the team. / ስራዎ ጠቃሚ ነው። የቡድኑ አካል ስለሆኑ እናመሰግናለን።":"ስራዎ ጠቃሚ ነው። የቡድኑ አካል ስለሆኑ እናመሰግናለን።",
+      "Live updates":"ቀጥታ ዝመናዎች","Tables":"ጠረጴዛዎች","Live Orders / የቀጥታ ትዕዛዞች":"ቀጥታ ትዕዛዞች",
+      "Menu Availability / የምግብ አቅርቦት":"የምግብ አቅርቦት","All team members are equally valued. Menu editing and pricing are managed by the manager; availability controls appear only when your role has permission.":"ሁሉም የቡድን አባላት እኩል ክብር አላቸው። የምግብ ስምና ዋጋ በአስተዳዳሪው ይተዳደራሉ፤ የመገኘት ቁጥጥር የሚታየው ፈቃድ ሲኖር ብቻ ነው።",
+      "My Performance (last 10 days) / የእኔ አፈጻጸም (የመጨረሻ 10 ቀናት)":"የእኔ አፈጻጸም (የመጨረሻ 10 ቀናት)","Period / ጊዜ":"ጊዜ","7 days":"7 ቀናት","10 days":"10 ቀናት","30 days":"30 ቀናት","35 days":"35 ቀናት",
+      "Activate":"አንቃ","Deactivate":"አቦዝን","Active":"ንቁ","Inactive":"ንቁ ያልሆነ","Session:":"የክፍለ ጊዜ መለያ፦","No pending orders":"በመጠባበቅ ላይ ያሉ ትዕዛዞች የሉም",
+      "Reject":"ውድቅ አድርግ","View only":"ማየት ብቻ","Make unavailable":"እንዳይገኝ አድርግ","Make available":"እንዲገኝ አድርግ","Available":"ይገኛል","Unavailable":"አይገኝም","per kg":"በኪ.ግ","per item":"በእቃ",
+      "Welcome, ":"እንኳን ደህና መጡ፣ ","Could not load tables":"ጠረጴዛዎችን መጫን አልተቻለም","Could not load orders":"ትዕዛዞችን መጫን አልተቻለም","Could not load menu":"ምግብ ዝርዝሩን መጫን አልተቻለም",
+      "Could not update order status":"የትዕዛዝ ሁኔታን ማዘመን አልተቻለም","Could not update availability":"የመገኘት ሁኔታን ማዘመን አልተቻለም","Could not activate table":"ጠረጴዛውን ማንቃት አልተቻለም","Could not deactivate table":"ጠረጴዛውን ማቦዘን አልተቻለም",
+      "Login failed":"መግባት አልተሳካም","Enter both your username and password.":"እባክዎ የተጠቃሚ ስምና የይለፍ ቃል ያስገቡ።","The server returned an invalid login response.":"ከሰርቨሩ የተመለሰው የመግቢያ ምላሽ ትክክል አይደለም።",
+      "Could not change password":"የይለፍ ቃሉን መቀየር አልተቻለም","Saved":"ተቀምጧል","Orders":"ትዕዛዞች","Overview":"አጠቃላይ","Menu availability":"የምግብ መገኘት","My performance":"የእኔ አፈጻጸም",
+      "Pending":"በመጠባበቅ ላይ","Approved":"ተቀባይነት አግኝቷል","Preparing":"እየተዘጋጀ","Ready":"ዝግጁ","Served":"ቀርቧል","Rejected":"ውድቅ ተደርጓል",
+      "Some dashboard data could not load. Check your permissions and server status.":"አንዳንድ የዳሽቦርድ መረጃዎች መጫን አልቻሉም። ፈቃድዎንና የሰርቨሩን ሁኔታ ያረጋግጡ።"
+    };
+    const staffOriginalText=new WeakMap(),staffOriginalAttrs=new WeakMap();
+    function staffTranslateValue(value){const raw=String(value),trim=raw.trim();let out=staffUiTranslations[trim];if(out===undefined){out=raw;for(const [en,am] of Object.entries(staffUiTranslations)){if(en.endsWith(':')&&trim.startsWith(en)){out=raw.replace(trim,am+trim.slice(en.length));break;}if(en.endsWith(' ')&&trim.startsWith(en)){out=raw.replace(trim,am+trim.slice(en.length));break;}}}return out===undefined?raw:out;}
+    function staffTranslateTree(root=document.body){
+      const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let n;
+      while(n=walker.nextNode()){if(!staffOriginalText.has(n))staffOriginalText.set(n,n.nodeValue);const base=staffOriginalText.get(n);const translated=staffLang==='am'?staffTranslateValue(base):base;if(n.nodeValue!==translated)n.nodeValue=translated;}
+      const els=root.nodeType===1?[root,...root.querySelectorAll('*')]:[...root.querySelectorAll('*')];
+      for(const el of els){for(const attr of ['placeholder','title','aria-label']){if(!el.hasAttribute(attr))continue;let saved=staffOriginalAttrs.get(el);if(!saved){saved={};staffOriginalAttrs.set(el,saved);}if(saved[attr]===undefined)saved[attr]=el.getAttribute(attr);const base=saved[attr],v=staffLang==='am'?staffTranslateValue(base):base;if(el.getAttribute(attr)!==v)el.setAttribute(attr,v);}}
+    }
+    const staffLanguageObserver=new MutationObserver(records=>{for(const r of records){if(r.type==='childList')r.addedNodes.forEach(node=>{if(node.nodeType===1||node.nodeType===3)staffTranslateTree(node.nodeType===1?node:node.parentElement||document.body)});else if(r.type==='characterData')staffTranslateTree(r.target.parentElement||document.body);}});
+    staffLanguageObserver.observe(document.body,{childList:true,subtree:true,characterData:true});
+    function setStaffLanguage(v){staffLang=v==='am'?'am':'en';localStorage.setItem('sisay-staff-language',staffLang);document.documentElement.lang=staffLang;document.getElementById('staffLanguage').value=staffLang;document.getElementById('loginLanguage').value=staffLang;document.querySelectorAll('[data-staff-language]').forEach(b=>{const active=b.dataset.staffLanguage===staffLang;b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active));});staffTranslateTree();}
     document.querySelectorAll('[data-staff-language]').forEach(b=>b.addEventListener('click',()=>setStaffLanguage(b.dataset.staffLanguage)));setStaffLanguage(staffLang);
     document.querySelectorAll('.staff-nav[data-section]').forEach(b=>b.addEventListener('click',()=>showStaffSection(b.dataset.section)));
     document.getElementById('performanceDays').addEventListener('change',()=>loadPerformance());
@@ -196,7 +235,7 @@ hr{border-color:var(--border2)}.menu-row{border-top:1px solid var(--border)}
             }
             startDashboard(data.user);
         } catch (error) { errorBox.textContent = error.message; }
-        finally { loginButton.disabled = false; }
+        finally { loginButton.disabled = false; staffTranslateTree(); }
     }
     async function changeStaffPassword() {
         const password = document.getElementById('newStaffPassword').value;
@@ -216,15 +255,15 @@ hr{border-color:var(--border2)}.menu-row{border-top:1px solid var(--border)}
     }
     function startDashboard(user) {
         document.getElementById('dashboard').classList.add('is-authenticated');
-        const displayName = user && user.displayName ? user.displayName : 'Team member';
-        const roleLabels = { waiter: 'Waiter', kitchen_staff: 'Kitchen Staff', supervisor: 'Supervisor' };
+        const displayName = user && user.displayName ? user.displayName : (staffLang==='am'?'የቡድን አባል':'Team member');
+        const roleLabels = { waiter: staffLang==='am'?'አስተናጋጅ':'Waiter', kitchen_staff: staffLang==='am'?'የኩሽና ሰራተኛ':'Kitchen Staff', supervisor: staffLang==='am'?'ተቆጣጣሪ':'Supervisor' };
         const roleLabel = roleLabels[user && user.role] || 'Staff';
         document.getElementById('staffDisplayName').textContent = displayName;
         document.getElementById('staffRoleLabel').textContent = roleLabel;
-        document.getElementById('staffWelcome').textContent = 'Welcome, ' + displayName;
+        document.getElementById('staffWelcome').textContent = (staffLang==='am'?'እንኳን ደህና መጡ፣ ':'Welcome, ') + displayName;
         document.getElementById('staffAvatar').textContent = displayName.trim().charAt(0).toUpperCase() || 'S';
         if(user.role!=='supervisor'){[...document.getElementById('performanceDays').options].forEach(o=>{if(Number(o.value)>10)o.hidden=true;});}
-        showStaffSection('overview');loadAll();
+        showStaffSection('overview');staffTranslateTree();loadAll();
         refreshTimer = setInterval(loadAll, 15000);
     }
     function logout() {
@@ -256,7 +295,7 @@ hr{border-color:var(--border2)}.menu-row{border-top:1px solid var(--border)}
     async function loadTables() {
         const res = await fetch('/api/admin/tables', { headers: authHeaders() });
         const data = await res.json();
-        if (!res.ok) { if (res.status === 401) logout(); throw new Error(data.error || 'Could not load tables'); }
+        if (!res.ok) { if (res.status === 401) logout(); throw new Error(data.error || (staffLang==='am'?'ጠረጴዛዎችን መጫን አልተቻለም':'Could not load tables')); }
         const container = document.getElementById('tablesGrid');
         container.innerHTML = Object.entries(data.tables).map(([t, info]) => `
             <div class="table-card ${info.active?'active':''}">
@@ -282,7 +321,7 @@ hr{border-color:var(--border2)}.menu-row{border-top:1px solid var(--border)}
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Could not load orders');
         const container = document.getElementById('ordersList');
-        if(!data.orders.length) { container.innerHTML = '<p>No pending orders</p>'; return; }
+        if(!data.orders.length) { container.innerHTML = '<p>'+(staffLang==='am'?'በመጠባበቅ ላይ ያሉ ትዕዛዞች የሉም':'No pending orders')+'</p>'; staffTranslateTree(); return; }
         container.innerHTML = data.orders.map(o => `
             <div class="order-card">
                 <div><b>${o.orderNumber}</b> | Table ${o.table} | ${o.status}</div>
@@ -314,7 +353,7 @@ hr{border-color:var(--border2)}.menu-row{border-top:1px solid var(--border)}
       const o=data.own||{};
       const labels=staffLang==='am'?['የተያዙ ትዕዛዞች','የተጠናቀቁ','የተሰረዙ / ውድቅ','የመጨረሻ አስተናጋጅ ሽያጭ (ብር)']:['Orders handled','Completed','Cancelled / rejected','Sales credited to final handler (ETB)'];
       const vals=[o.handledOrders||0,o.completed||0,(o.cancelled||0)+(o.rejected||0),Number(o.sales||0).toLocaleString()];
-      document.getElementById('performanceStats').innerHTML=labels.map((x,k)=>'<div class="performance-stat"><span>'+x+'</span><strong>'+vals[k]+'</strong></div>').join('');
+      document.getElementById('performanceStats').innerHTML=labels.map((x,k)=>'<div class="performance-stat"><span>'+(staffLang==='am'?({'Orders':'ትዕዛዞች','Completed':'ተጠናቋል','Cancelled':'ተሰርዟል','Sales':'ሽያጭ'}[x]||x):x)+'</span><strong>'+vals[k]+'</strong></div>').join('');
       const team=document.getElementById('teamPerformance');
       if(data.team&&data.team.length){team.hidden=false;team.className='team-performance-list';team.innerHTML='<h4>'+(staffLang==='am'?'የቡድን አፈጻጸም':'Team performance')+'</h4>'+data.team.map(x=>'<div class="team-performance-row"><strong>'+escapeMenuText(x.name)+'</strong><span>'+x.handledOrders+' handled / '+x.completed+' completed · '+Number(x.sales).toLocaleString()+' ETB final-handler sales</span></div>').join('')}else{team.hidden=true;team.innerHTML=''}
     }
@@ -339,7 +378,7 @@ hr{border-color:var(--border2)}.menu-row{border-top:1px solid var(--border)}
                     ${can('toggle_menu_availability') ? '<button class="btn-sm" onclick="setMenuAvailability(\''+item.id+'\', '+(!item.available)+')">'+(item.available ? 'Make unavailable' : 'Make available')+'</button>' : ''}
                 </div>
             `).join('');
-        } catch (error) { document.getElementById('menuList').textContent = error.message; }
+        } catch (error) { document.getElementById('menuList').textContent = staffTranslateValue(error.message); }
     }
     async function setMenuAvailability(id, available) {
         try {
