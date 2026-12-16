@@ -194,6 +194,13 @@ hr{border-color:var(--border2)}.menu-row{border-top:1px solid var(--border)}
       "Could not change password":"የይለፍ ቃሉን መቀየር አልተቻለም","Saved":"ተቀምጧል","Orders":"ትዕዛዞች","Overview":"አጠቃላይ","Menu availability":"የምግብ መገኘት","My performance":"የእኔ አፈጻጸም",
       "Pending":"በመጠባበቅ ላይ","Approved":"ተቀባይነት አግኝቷል","Preparing":"እየተዘጋጀ","Ready":"ዝግጁ","Served":"ቀርቧል","Rejected":"ውድቅ ተደርጓል",
       "Some dashboard data could not load. Check your permissions and server status.":"አንዳንድ የዳሽቦርድ መረጃዎች መጫን አልቻሉም። ፈቃድዎንና የሰርቨሩን ሁኔታ ያረጋግጡ።"
+      ,"Table ":"ጠረጴዛ ","Active":"ንቁ","Inactive":"ንቁ ያልሆነ","Session:":"የክፍለ ጊዜ ኮድ፦","Total:":"ጠቅላላ፦",
+      "approved":"ተቀበል","preparing":"እየተዘጋጀ","ready":"ዝግጁ","served":"ቀርቧል","rejected":"ውድቅ ተደርጓል","pending":"በመጠባበቅ ላይ",
+      "Orders handled":"የተስተናገዱ ትዕዛዞች","Completed orders":"የተጠናቀቁ ትዕዛዞች","Cancelled or rejected":"የተሰረዙ ወይም ውድቅ የተደረጉ","Sales credited to final handler (ETB)":"ለመጨረሻ አስተናጋጁ የተመዘገበ ሽያጭ (ብር)",
+      "Team performance":"የቡድን አፈጻጸም","per kg":"በኪሎግራም","per item":"በአንድ እቃ","birr":"ብር","View only":"ማየት ብቻ",
+      "Make unavailable":"ከሽያጭ አስወግድ","Make available":"ለሽያጭ አቅርብ","Could not load performance":"የአፈጻጸም መረጃን መጫን አልተቻለም",
+      "Could not update order status":"የትዕዛዝ ሁኔታን ማዘመን አልተቻለም","Could not load orders":"ትዕዛዞችን መጫን አልተቻለም","Could not load menu":"የምግብ ዝርዝሩን መጫን አልተቻለም",
+      "Order status updated":"የትዕዛዝ ሁኔታ ተዘምኗል","No tables available":"ምንም ጠረጴዛ አይገኝም","No menu items available":"ምንም የምግብ ዓይነት አይገኝም"
     };
     const staffOriginalText=new WeakMap(),staffOriginalAttrs=new WeakMap();
     function staffTranslateValue(value){const raw=String(value),trim=raw.trim();let out=staffUiTranslations[trim];if(out===undefined){out=raw;for(const [en,am] of Object.entries(staffUiTranslations)){if(en.endsWith(':')&&trim.startsWith(en)){out=raw.replace(trim,am+trim.slice(en.length));break;}if(en.endsWith(' ')&&trim.startsWith(en)){out=raw.replace(trim,am+trim.slice(en.length));break;}}}return out===undefined?raw:out;}
@@ -299,9 +306,9 @@ hr{border-color:var(--border2)}.menu-row{border-top:1px solid var(--border)}
         const container = document.getElementById('tablesGrid');
         container.innerHTML = Object.entries(data.tables).map(([t, info]) => `
             <div class="table-card ${info.active?'active':''}">
-                <div><strong>Table ${t}</strong></div>
-                <div>${info.active ? '🟢 Active' : '🔴 Inactive'}</div>
-                <div>${info.session ? `Session: ${info.session}` : ''}</div>
+                <div><strong>${staffLang==='am'?'ጠረጴዛ':'Table'} ${t}</strong></div>
+                <div>${info.active ? (staffLang==='am'?'🟢 ንቁ':'🟢 Active') : (staffLang==='am'?'🔴 ንቁ ያልሆነ':'🔴 Inactive')}</div>
+                <div>${info.session ? `${staffLang==='am'?'የክፍለ ጊዜ ኮድ':'Session'}: ${info.session}` : ''}</div>
                 <div>${can('manage_tables') ? '<button class="btn-sm" onclick="activateTable('+t+')">Activate</button><button class="btn-sm" onclick="deactivateTable('+t+')">Deactivate</button>' : ''}</div>
             </div>
         `).join('');
@@ -324,8 +331,8 @@ hr{border-color:var(--border2)}.menu-row{border-top:1px solid var(--border)}
         if(!data.orders.length) { container.innerHTML = '<p>'+(staffLang==='am'?'በመጠባበቅ ላይ ያሉ ትዕዛዞች የሉም':'No pending orders')+'</p>'; staffTranslateTree(); return; }
         container.innerHTML = data.orders.map(o => `
             <div class="order-card">
-                <div><b>${o.orderNumber}</b> | Table ${o.table} | ${o.status}</div>
-                <div>${o.items.map(i=>`${i.name} x${i.qty}`).join(', ')} | Total: ${o.total} br</div>
+                <div><b>${o.orderNumber}</b> | ${staffLang==='am'?'ጠረጴዛ':'Table'} ${o.table} | ${staffLang==='am'?({'pending':'በመጠባበቅ ላይ','approved':'ተቀባይነት አግኝቷል','preparing':'እየተዘጋጀ','ready':'ዝግጁ','served':'ቀርቧል','rejected':'ውድቅ ተደርጓል'}[o.status]||o.status):o.status}</div>
+                <div>${o.items.map(i=>`${i.name} ×${i.qty}`).join(', ')} | ${staffLang==='am'?'ጠቅላላ':'Total'}: ${o.total} ${staffLang==='am'?'ብር':'ETB'}</div>
                 <div class="status-btns">${can('update_orders') ? ['approved','preparing','ready','served'].map(s => '<button class="btn-sm" onclick="updateStatus('+o.id+',\''+s+'\')">'+s+'</button>').join('') + '<button class="btn-sm" onclick="updateStatus('+o.id+',\'rejected\')">Reject</button>' : '<small>View only</small>'}</div>
             </div>
         `).join('');
@@ -351,7 +358,7 @@ hr{border-color:var(--border2)}.menu-row{border-top:1px solid var(--border)}
       const res=await fetch('/api/staff/performance?days='+days,{headers:authHeaders()});const data=await res.json();
       if(!res.ok)throw new Error(data.error||'Could not load performance');
       const o=data.own||{};
-      const labels=staffLang==='am'?['የተያዙ ትዕዛዞች','የተጠናቀቁ','የተሰረዙ / ውድቅ','የመጨረሻ አስተናጋጅ ሽያጭ (ብር)']:['Orders handled','Completed','Cancelled / rejected','Sales credited to final handler (ETB)'];
+      const labels=staffLang==='am'?['የተስተናገዱ ትዕዛዞች','የተጠናቀቁ ትዕዛዞች','የተሰረዙ ወይም ውድቅ የተደረጉ','ለመጨረሻ አስተናጋጁ የተመዘገበ ሽያጭ (ብር)']:['Orders handled','Completed orders','Cancelled or rejected','Sales credited to final handler (ETB)'];
       const vals=[o.handledOrders||0,o.completed||0,(o.cancelled||0)+(o.rejected||0),Number(o.sales||0).toLocaleString()];
       document.getElementById('performanceStats').innerHTML=labels.map((x,k)=>'<div class="performance-stat"><span>'+(staffLang==='am'?({'Orders':'ትዕዛዞች','Completed':'ተጠናቋል','Cancelled':'ተሰርዟል','Sales':'ሽያጭ'}[x]||x):x)+'</span><strong>'+vals[k]+'</strong></div>').join('');
       const team=document.getElementById('teamPerformance');
@@ -373,9 +380,9 @@ hr{border-color:var(--border2)}.menu-row{border-top:1px solid var(--border)}
             document.getElementById('menuList').innerHTML = data.items.map(item => `
                 <div class="menu-row ${item.available ? '' : 'unavailable'}">
                     <div><strong>${escapeMenuText(item.name)}</strong>
-                        <small>${escapeMenuText(item.category)} · ${item.price} birr ${item.byWeight ? 'per kg' : 'per item'} · ${item.available ? 'Available' : 'Unavailable'}</small>
+                        <small>${escapeMenuText(staffLang==='am'?({'breakfast':'ቁርስ','specials':'ልዩ ምግቦች','mains':'ዋና ምግቦች','veg':'የጾም ምግቦች','bev':'መጠጦች'}[item.category]||item.category):item.category)} · ${item.price} ${staffLang==='am'?'ብር':'ETB'} ${item.byWeight ? (staffLang==='am'?'በኪሎግራም':'per kg') : (staffLang==='am'?'በአንድ እቃ':'per item')} · ${item.available ? (staffLang==='am'?'ይገኛል':'Available') : (staffLang==='am'?'አይገኝም':'Unavailable')}</small>
                     </div>
-                    ${can('toggle_menu_availability') ? '<button class="btn-sm" onclick="setMenuAvailability(\''+item.id+'\', '+(!item.available)+')">'+(item.available ? 'Make unavailable' : 'Make available')+'</button>' : ''}
+                    ${can('toggle_menu_availability') ? '<button class="btn-sm" onclick="setMenuAvailability(\''+item.id+'\', '+(!item.available)+')">'+(staffLang==='am'?(item.available?'ከሽያጭ አስወግድ':'ለሽያጭ አቅርብ'):(item.available ? 'Make unavailable' : 'Make available'))+'</button>' : ''}
                 </div>
             `).join('');
         } catch (error) { document.getElementById('menuList').textContent = staffTranslateValue(error.message); }
