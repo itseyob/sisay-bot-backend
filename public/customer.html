@@ -236,22 +236,22 @@ const T = {
     cats: {
       all: "ሁሉም",
       breakfast: "ቁርስ",
-      specials: "ስፔሻል/ልዩ",
+      specials: "ልዩ ምግቦች",
       mains: "ዋና ምግቦች",
-      veg: "የጾም",
+      veg: "የጾም ምግቦች",
       bev: "መጠጥ"
     },
     add: "ጨምር",
     total: "ጠቅላላ",
-    place: "አረጋግጥ",
-    empty: "ቅርጫት ባዶ",
+    place: "ትዕዛዙን ላክ",
+    empty: "ቅርጫቱ ባዶ ነው",
     prep: "እየተዘጋጀ",
     ready: "ዝግጁ",
     rejected: "ተቀባይነት አላገኘም",
     approved: "ተቀባይነት አግኝቷል",
     kglbl: "ክብደት (ኪግ)",
     cancel: "ሰርዝ",
-    estimated: "የሚጠይቀው ጊዜ",
+    estimated: "ግምታዊ የመጠበቂያ ጊዜ",
     min: "ደቂቃ",
     unavailable: "አሁን የለም",
     orders: "ትዕዛዞች",
@@ -263,7 +263,7 @@ const T = {
     quantity: "ብዛት",
     price: "ዋጋ",
     status: "ሁኔታ",
-    orderNumber: "የትዕዛዝ ቁጥር", removeLine: "ሙሉ ሰርዝ"
+    orderNumber: "የትዕዛዝ ቁጥር", removeLine: "ይህን ንጥል አስወግድ"
   },
   en: {
     cats: {
@@ -308,7 +308,7 @@ T.am = {
   ...T.am,
   cart: "የእርስዎ ትዕዛዝ",
   table: "ጠረጴዛ",
-  served: "አገልግሏል",
+  served: "ቀርቧል",
   pending: "በመጠባበቅ ላይ",
   preparing: "እየተዘጋጀ",
   selectTable: "ጠረጴዛ ይምረጡ",
@@ -818,8 +818,7 @@ document.querySelectorAll('.lang-btn').forEach(btn => {
     btn.classList.add('active');
 
     updatePageLanguage();
-    customerTranslateTree();
-    document.documentElement.lang = lang;
+document.documentElement.lang = lang;
   };
 });
 
@@ -853,22 +852,6 @@ document.querySelectorAll('.page-tab').forEach(tab => {
     }
   });
 });
-const customerUiTranslations={
- "Welcome to Sisay Goat Tibs":"ወደ Sisay Goat Tibs እንኳን በደህና መጡ","Select your table and enter the code provided by our staff.":"ጠረጴዛዎን ይምረጡና ከሰራተኛችን የተሰጠውን ኮድ ያስገቡ።",
- "Table number":"የጠረጴዛ ቁጥር","Select a table":"ጠረጴዛ ይምረጡ","Access code":"የመግቢያ ኮድ","Open Menu":"ምናሌውን ክፈት","Your Order":"የእርስዎ ትዕዛዝ","Cart":"ቅርጫት","Menu":"ምግብ ዝርዝር","Orders":"ትዕዛዞች",
- "Order History":"የትዕዛዝ ታሪክ","Confirm":"አረጋግጥ","Cancel":"ሰርዝ","Add":"ጨምር","Remove line":"ይህን መስመር አስወግድ",
- "No orders yet":"እስካሁን ትዕዛዝ የለም","No menu items available in this category.":"በዚህ ምድብ ውስጥ ምግብ የለም።",
- "Currently unavailable":"አሁን አይገኝም","Per kg":"በኪ.ግ","Per item":"በአንድ እቃ","Weight":"ክብደት","Quantity":"ብዛት","Price":"ዋጋ","Status":"ሁኔታ",
- "Preparing":"እየተዘጋጀ","Ready":"ዝግጁ","Served":"ቀርቧል","Pending":"በመጠባበቅ ላይ","Approved":"ተቀባይነት አግኝቷል","Rejected":"ውድቅ ተደርጓል",
- "Could not connect to the server.":"ከሰርቨሩ ጋር መገናኘት አልተቻለም።","The order could not be placed.":"ትዕዛዙን ማስገባት አልተቻለም።",
- "Please select a table and enter the code.":"እባክዎ ጠረጴዛ ይምረጡና ኮድ ያስገቡ።","Invalid code or inactive table. Please check with staff.":"የመግቢያ ኮዱ ትክክል አይደለም ወይም ጠረጴዛው አልነቃም። እባክዎ ሰራተኛውን ያነጋግሩ።",
- "Checking...":"በመፈተሽ ላይ...","Loading...":"በመጫን ላይ...","OK":"እሺ","Estimated wait":"የሚጠይቀው ጊዜ","min":"ደቂቃ","Table":"ጠረጴዛ"
-};
-const customerOriginalText=new WeakMap(),customerOriginalAttrs=new WeakMap();
-function customerTranslateValue(value){const raw=String(value),trim=raw.trim();if(lang==='en'){const pair=Object.entries(customerUiTranslations).find(([en,am])=>am===trim);return pair?raw.replace(trim,pair[0]):raw;}const out=customerUiTranslations[trim];return out===undefined?raw:raw.replace(trim,out);}
-function customerTranslateTree(root=document.body){const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let n;while(n=walker.nextNode()){if(!customerOriginalText.has(n))customerOriginalText.set(n,n.nodeValue);const base=customerOriginalText.get(n);const v=customerTranslateValue(base);if(n.nodeValue!==v)n.nodeValue=v;}const els=root.nodeType===1?[root,...root.querySelectorAll('*')]:[...root.querySelectorAll('*')];for(const el of els){for(const a of ['placeholder','title','aria-label']){if(!el.hasAttribute(a))continue;let saved=customerOriginalAttrs.get(el);if(!saved){saved={};customerOriginalAttrs.set(el,saved);}if(saved[a]===undefined)saved[a]=el.getAttribute(a);const base=saved[a],v=customerTranslateValue(base);if(el.getAttribute(a)!==v)el.setAttribute(a,v);}}}
-const customerLanguageObserver=new MutationObserver(records=>{for(const r of records){if(r.type==='childList')r.addedNodes.forEach(n=>{if(n.nodeType===1)customerTranslateTree(n);else if(n.nodeType===3)customerTranslateTree(n.parentElement||document.body);});else if(r.type==='characterData')customerTranslateTree(r.target.parentElement||document.body);}});
-customerLanguageObserver.observe(document.body,{childList:true,subtree:true,characterData:true});
 function updatePageLanguage() {
   document.getElementById('menuTabText').textContent = t('menu');
   document.getElementById('ordersTabText').textContent = t('orders');
@@ -893,7 +876,6 @@ function updatePageLanguage() {
 }
 
 updatePageLanguage();
-customerTranslateTree();
 document.querySelectorAll('.lang-btn').forEach(b=>b.classList.toggle('active',b.dataset.lang===lang));
 checkSession();
 window.removeCartItem = removeCartItem;
