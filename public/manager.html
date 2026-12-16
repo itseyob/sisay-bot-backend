@@ -120,6 +120,27 @@ function setManagerLanguage(v){
  document.querySelectorAll('.manager-tab[data-en]').forEach(b=>b.textContent=b.dataset[managerLang]);
  $('loginError').textContent='';
 }
+Object.assign(managerTranslations,{
+ "Operations":"የስራ ሂደቶች","Refunds":"ገንዘብ መመለስ","Vegetarian":"የጾም ምግቦች","Per item":"በአንድ እቃ","Per kg":"በኪሎግራም",
+ "Average fulfillment time":"ትዕዛዝን ለማጠናቀቅ የሚወስደው አማካይ ጊዜ",
+ "Orders and sales by last-handling staff member":"ትዕዛዞችና ሽያጭ በመጨረሻ ትዕዛዙን ባስተናገደው ሰራተኛ መሠረት",
+ "Waiter code:":"የአስተናጋጅ ኮድ፦","Not set":"አልተዘጋጀም","Waiter code":"የአስተናጋጅ ኮድ","Save code":"ኮዱን አስቀምጥ",
+ "Save normal access":"መደበኛ ፈቃዶችን አስቀምጥ","Temporary extra access":"ጊዜያዊ ተጨማሪ ፈቃድ",
+ "4 hours":"4 ሰዓት","8 hours (one shift)":"8 ሰዓት (አንድ ፈረቃ)","12 hours":"12 ሰዓት","24 hours":"24 ሰዓት","7 days":"7 ቀናት",
+ "Grant temporarily":"ለጊዜው ፈቃድ ስጥ","Revoke":"ፈቃዱን አንሳ","None":"የለም","Activate":"አንቃ","Deactivate":"አቦዝን",
+ "Save waiter":"የአስተናጋጅ ምደባን አስቀምጥ","Choose waiter":"አስተናጋጅ ይምረጡ","Assigned:":"የተመደበው፦",
+ "No waiter assigned":"አስተናጋጅ አልተመደበም","QR session active":"የQR ክፍለ ጊዜ ንቁ ነው",
+ "pending":"በመጠባበቅ ላይ","approved":"ተቀባይነት አግኝቷል","preparing":"እየተዘጋጀ","ready":"ዝግጁ","served":"ቀርቧል","rejected":"ውድቅ ተደርጓል","cancelled":"ተሰርዟል",
+ "Table ":"ጠረጴዛ ","Total:":"ጠቅላላ፦","No activity recorded yet.":"እስካሁን ምንም እንቅስቃሴ አልተመዘገበም።",
+ "No active orders.":"ንቁ ትዕዛዞች የሉም።","No staff handling records yet":"እስካሁን የሰራተኛ የትዕዛዝ ማስተናገድ መዝገብ የለም።",
+ "Saving...":"በማስቀመጥ ላይ...","Saved ✓":"ተቀምጧል ✓","Signing in...":"በመግባት ላይ...",
+ "Account created for ":"መለያ የተፈጠረለት፦ ",
+ "Select a waiter first.":"መጀመሪያ አስተናጋጅ ይምረጡ።","Waiter assigned to table.":"አስተናጋጁ ለጠረጴዛው ተመድቧል።",
+ "Table updated.":"የጠረጴዛው መረጃ ተዘምኗል።","Order status updated.":"የትዕዛዙ ሁኔታ ተዘምኗል።",
+ "Staff normal access updated.":"የሰራተኛው መደበኛ ፈቃድ ተዘምኗል።","Temporary permission granted.":"ጊዜያዊ ፈቃድ ተሰጥቷል።",
+ "Temporary permission revoked.":"ጊዜያዊ ፈቃድ ተሰርዟል።","Staff account activated.":"የሰራተኛው መለያ ነቅቷል።",
+ "Staff account deactivated.":"የሰራተኛው መለያ ቦዝኗል።","Waiter code updated.":"የአስተናጋጁ ኮድ ተዘምኗል።"
+});
 const managerTranslationObserver=new MutationObserver(records=>{
  if(managerLang!=='am') return;
  for(const record of records){
